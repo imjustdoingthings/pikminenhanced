@@ -7,11 +7,12 @@ function ENT:Initialize()
 end
 
 function ENT:Think()
-	local pik = ents.FindByClass("pikmin")
-	if #pik ~= 0 then
+	-- Separation logic is server-only
+	if SERVER and PikminCount ~= 0 then
 		local pikDict = {}
-		for _,v in ipairs(pik) do
-			if IsValid(v.Olimar) and not v.Drowning and not v.Attacking and not v.Drinking and not v.Carrying then
+		for i = 1, PikminCount do
+			local v = PikminList[i]
+			if IsValid(v) and IsValid(v.Olimar) and not v.Drowning and not v.Attacking and not v.Drinking and not v.Carrying then
 				local t = pikDict[v.Olimar]
 				if not t then t = {} pikDict[v.Olimar] = t end
 				table.insert(t,v)

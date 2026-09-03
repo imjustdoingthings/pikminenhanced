@@ -2,6 +2,18 @@ AddCSLuaFile("cl_init.lua")
 AddCSLuaFile("shared.lua")
 include("shared.lua")
 
+-- cache ConVars used in the think loop
+local cv_groundpound = GetConVar("pik_purple_groundpound")
+local cv_mesh        = GetConVar("piki_mesh")
+local cv_mesh_space  = GetConVar("piki_mesh_spacing")
+local cv_mesh_shape  = GetConVar("piki_mesh_shape")
+local cv_idle        = GetConVar("pik_idle")
+local cv_crushing    = GetConVar("pik_enable_crushing")
+local cv_whitepoison = GetConVar("pik_white_poisongas")
+
+-- Don't treat other Pikmin as obstacles to hop over
+local function NotPikmin(e) return e:GetClass() ~= "pikmin" end
+
 --[[
 --//Animations//--
 Running (1)
@@ -64,7 +76,8 @@ function ENT:KeyValue(key,value)
 end
 
 function ENT:Initialize()
-	if #ents.FindByClass("pikmin")+math.max(0,#ents.FindByClass("pikmin_sprout")-1) > PikiMaxField then self:Remove() return end
+	PikminRegister(self)
+	if PikminCount+math.max(0,PikminSproutCount-1) > PikiMaxField then self:Remove() return end
 	self.Color = self.Color or 1
 	self:SetModel(ColorCollideTable[self.Color])
 	self:SetMoveCollide(MOVECOLLIDE_FLY_SLIDE)
@@ -393,7 +406,7 @@ function ENT:Think()
 	end
 	
 	-- height detection for Purple Pikmin's groundpound
-	if self.Color == 4 and self.Thrown and cvars.Bool("pik_purple_groundpound") then
+	if self.Color == 4 and self.Thrown and cv_groundpound:GetBool() then
 		local phys = self:GetPhysicsObject()
 		if IsValid(phys) then
 			local vel = phys:GetVelocity()
@@ -422,10 +435,9 @@ function ENT:Think()
 
 	-- skip all AI if buried (Rock Pikmin)
 	if self:GetNWBool("Buried") then
+		-- Client handles sink animation from BuryStart
 		local elapsed = CurTime() - (self.BuryTime or CurTime())
-		local progress = math.Clamp(elapsed / 5.0, 0, 1)
-		self:SetNWFloat("BuryProgress", progress)
-		
+
 		if elapsed >= 5.0 then
 			self.Buried = false
 			self:SetNWBool("Buried", false)
@@ -509,14 +521,15 @@ function ENT:Think()
 		local activeWep = isOlimarPlayer and olimar:GetActiveWeapon()
 		local isSwarming = IsValid(activeWep) and activeWep:GetClass() == "olimar_gun" and activeWep.Swarm
 		local isPlayAsPikmin = isOlimarPlayer and olimar:GetNWBool("ispikmin", false)
-		local useMesh = GetConVar("piki_mesh"):GetBool() and not self.Dismissed and not self.Attacking and not self.Carrying and not self.Poison and not olimar.SwarmVec and not isSwarming and not isPlayAsPikmin
+		local useMesh = cv_mesh:GetBool() and not self.Dismissed and not self.Attacking and not self.Carrying and not self.Poison and not olimar.SwarmVec and not isSwarming and not isPlayAsPikmin
 		if useMesh then
 			-- update squad mesh positions once per frame
 			if not olimar.LastSquadUpdate or olimar.LastSquadUpdate ~= CTime then
 				olimar.LastSquadUpdate = CTime
-				
+
 				local squad = {}
-				for _, p in ipairs(ents.FindByClass("pikmin")) do
+				for i = 1, PikminCount do
+					local p = PikminList[i]
 					if IsValid(p) and p.Olimar == olimar and not p.Dismissed and not p.Attacking and not p.Carrying and not p.Poison and not p.Dead then
 						table.insert(squad, p)
 					end
@@ -564,8 +577,8 @@ function ENT:Think()
 				local k = self.MeshIndex
 				local squadSize = self.MeshSquadSize or 1
 				local squadScale = 0.9 + math.min(100, squadSize) / 200
-				local spacingScale = GetConVar("piki_mesh_spacing"):GetFloat()
-				local shape = GetConVar("piki_mesh_shape"):GetString()
+				local spacingScale = cv_mesh_space:GetFloat()
+				local shape = cv_mesh_shape:GetString()
 				
 				local localX, localY = 0, 0
 				
@@ -866,8 +879,9 @@ function ENT:Think()
 				self.NextAttack = CTime + 0.75
 				local dmg = self.Damage ~= 0 and self.Damage+self.Level*2 or 0
 				if self.AttackTarget:Health() - dmg <= 0 then
-					for k,v in ipairs(ents.FindByClass("pikmin")) do
-						if v.AttackTarget == self.AttackTarget and v ~= self then
+					for i = 1, PikminCount do
+						local v = PikminList[i]
+						if IsValid(v) and v ~= self and v.AttackTarget == self.AttackTarget then
 							v.Attacking = false
 							v.AttackTarget = nil
 							local quickpos = v:GetPos() + Vector(0, 0, 8)
@@ -1042,7 +1056,7 @@ function ENT:Think()
 	end
 
 	-- idle sounds
-	if cvars.Bool("pik_idle") and CTime >= (self.IdleSoundNext or 0) then
+	if cv_idle:GetBool() and CTime >= (self.IdleSoundNext or 0) then
 		local nextIdle = IsValid(self.Olimar) and self.Olimar.NextPikiIdle or PIKI_GLOBAL_NEXT_IDLE or 0
 		if CTime >= nextIdle then
 			local idleChance = self.Color == 9 and 0.07 or 0.05
@@ -1209,7 +1223,7 @@ function ENT:Think()
 				isSwarming = IsValid(activeWep) and activeWep:GetClass() == "olimar_gun" and activeWep.Swarm
 				isPlayAsPikmin = isOlimarPlayer and olimar:GetNWBool("ispikmin", false) -- small fixes 
 			end
-			local useMesh = GetConVar("piki_mesh"):GetBool() and IsValid(olimar) and not self.Dismissed and not self.Attacking and not self.Carrying and not self.Poison and not (olimar and olimar.SwarmVec) and not isSwarming and not isPlayAsPikmin
+			local useMesh = cv_mesh:GetBool() and IsValid(olimar) and not self.Dismissed and not self.Attacking and not self.Carrying and not self.Poison and not (olimar and olimar.SwarmVec) and not isSwarming and not isPlayAsPikmin
 			if useMesh and self.Color == 5 and dist > 50 then
 				finalSpeed = math.min(finalSpeed, 700)
 			end
@@ -1248,9 +1262,8 @@ function ENT:Think()
 				self.NextObHop = CTime + 1.5
 				if not InWater then
 					local qpos = pos + Vector(0,0,4)
-					local ptab = ents.FindByClass("pikmin")
-					local tr = util.QuickTrace(qpos, self:GetForward() * 20, ptab)
-					if self.Carrying and not tr.HitWorld then tr = util.QuickTrace(qpos, self:GetForward() * -30, ptab) end
+					local tr = util.QuickTrace(qpos, self:GetForward() * 20, NotPikmin)
+					if self.Carrying and not tr.HitWorld then tr = util.QuickTrace(qpos, self:GetForward() * -30, NotPikmin) end
 					if tr.HitWorld then
 						self.Phys:ApplyForceCenter(self.Carrying and self.HighJumpVector or self.JumpVector)
 					end
@@ -1395,6 +1408,7 @@ function ENT:Die()
 end
 
 function ENT:OnRemove()
+	PikminUnregister(self)
 	if IsValid(self.CarryObject) then
 		local npik = self.CarryObject:GetNWInt("piki",1)-1
 		if npik <= 0 then
@@ -1431,7 +1445,7 @@ function ENT:OnTakeDamage(DMGInfo)
 	
 	self.PikHP = self.PikHP - dmg
 	if self.PikHP <= 0 then
-		if self.Color == 5 and not self.Shock and cvars.Bool("pik_white_poisongas") then --Poison the bastards that killed us
+		if self.Color == 5 and not self.Shock and cv_whitepoison:GetBool() then --Poison the bastards that killed us
 			local ef = EffectData()
 			ef:SetOrigin(self:GetPos())
 			util.Effect("pikmin_poison", ef)
@@ -1632,9 +1646,10 @@ function ENT:Bury()
 	if self.Dead or self:GetNWBool("Buried") then return end
 	
 	self:SetNWBool("Buried", true)
-	self:SetNWFloat("BuryProgress", 0.0)
+	-- Let the client interpolate sink depth from the start time
+	self:SetNWFloat("BuryStart", CurTime())
 	self:EmitSound("pikmin/burrow.wav", 80, 100)
-	
+
 	-- disable movement and physics while buried
 	self.Buried = true
 	self.BuryTime = CurTime()
@@ -1655,7 +1670,7 @@ function ENT:Bury()
 end
 
 function ENT:LatchOn(ent)
-	if self.IsGroundPounding or (self.Color == 4 and self.Thrown and cvars.Bool("pik_purple_groundpound")) then
+	if self.IsGroundPounding or (self.Color == 4 and self.Thrown and cv_groundpound:GetBool()) then
 		self:DoGroundPoundSlam(self:GetPos())
 		return
 	end
@@ -1724,7 +1739,7 @@ local ValidEnemyList = {
 function ENT:PhysicsCollide(data,phys)
 	-- prop crush/bury logic
 	local hitEnt = data.HitEntity
-	if cvars.Bool("pik_enable_crushing") and IsValid(hitEnt) and not self:GetNWBool("Crushed") and not self:GetNWBool("Buried") then
+	if cv_crushing:GetBool() and IsValid(hitEnt) and not self:GetNWBool("Crushed") and not self:GetNWBool("Buried") then
 		local class = hitEnt:GetClass()
 		if (class == "prop_physics" or class == "prop_physics_multiplayer") and not hitEnt:IsPlayer() and not hitEnt:IsNPC() then
 			-- Prop must be falling/moving downwards and be physically above the Pikmin
@@ -1742,7 +1757,7 @@ function ENT:PhysicsCollide(data,phys)
 		end
 	end
 
-	if self.IsGroundPounding or (self.Color == 4 and self.Thrown and cvars.Bool("pik_purple_groundpound")) then
+	if self.IsGroundPounding or (self.Color == 4 and self.Thrown and cv_groundpound:GetBool()) then
 		self:DoGroundPoundSlam(data.HitPos)
 		return
 	end

@@ -16,7 +16,8 @@ function ENT:KeyValue(key,value)
 end
 
 function ENT:Initialize()
-	if #ents.FindByClass("pikmin") == 100 then self:Remove() return end
+	PikminSproutRegister(self)
+	if PikminCount >= PikiMaxField then self:Remove() return end
 	if not self.Planted then
 		local tr = util.QuickTrace(self:GetPos(), vector_up * -10000, ents.GetAll())
 		if tr.HitWorld then
@@ -51,6 +52,10 @@ end
 
 function ENT:SpawnFunction(ply,tr)
 	ply:ConCommand("pikmin_menu 1")
+end
+
+function ENT:OnRemove()
+	PikminSproutUnregister(self)
 end
 
 function ENT:Think()

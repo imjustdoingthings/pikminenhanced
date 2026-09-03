@@ -215,6 +215,84 @@ PikiMaxField = 100
 PikiAuto = 0
 PikiDisband = 1
 
+--//Live Pikmin registry
+-- track active Pikmin and sprouts directly to avoid searching all entities every tick
+if SERVER then
+	local listIndex = {}    -- pikmin ent -> slot in PikminList
+	local sproutIndex = {}  -- sprout ent -> slot in PikminSproutList
+
+	PikminList, PikminCount = {}, 0
+	PikminSproutList, PikminSproutCount = {}, 0
+
+	-- add a guy if it's not already tracked
+	function PikminRegister(ent)
+		if listIndex[ent] then return end
+		PikminCount = PikminCount + 1
+		PikminList[PikminCount] = ent
+		listIndex[ent] = PikminCount
+	end
+
+	-- fast removal 
+	function PikminUnregister(ent)
+		local slot = listIndex[ent]
+		if not slot then return end
+		local last = PikminList[PikminCount]
+		PikminList[slot] = last
+		listIndex[last] = slot
+		PikminList[PikminCount] = nil
+		listIndex[ent] = nil
+		PikminCount = PikminCount - 1
+	end
+
+	function PikminSproutRegister(ent)
+		if sproutIndex[ent] then return end
+		PikminSproutCount = PikminSproutCount + 1
+		PikminSproutList[PikminSproutCount] = ent
+		sproutIndex[ent] = PikminSproutCount
+	end
+
+	function PikminSproutUnregister(ent)
+		local slot = sproutIndex[ent]
+		if not slot then return end
+		local last = PikminSproutList[PikminSproutCount]
+		PikminSproutList[slot] = last
+		sproutIndex[last] = slot
+		PikminSproutList[PikminSproutCount] = nil
+		sproutIndex[ent] = nil
+		PikminSproutCount = PikminSproutCount - 1
+	end
+
+	-- Catch up on existing entities if scripts have reloaded
+	for _, e in ipairs(ents.FindByClass("pikmin")) do PikminRegister(e) end
+	for _, e in ipairs(ents.FindByClass("pikmin_sprout")) do PikminSproutRegister(e) end
+end
+
+if CLIENT then
+	-- Track Pikmin models on the client for the weapon HUD
+	local modelIndex = {}
+	PikminModelList, PikminModelCount = {}, 0
+
+	function PikminModelRegister(ent)
+		if modelIndex[ent] then return end
+		PikminModelCount = PikminModelCount + 1
+		PikminModelList[PikminModelCount] = ent
+		modelIndex[ent] = PikminModelCount
+	end
+
+	function PikminModelUnregister(ent)
+		local slot = modelIndex[ent]
+		if not slot then return end
+		local last = PikminModelList[PikminModelCount]
+		PikminModelList[slot] = last
+		modelIndex[last] = slot
+		PikminModelList[PikminModelCount] = nil
+		modelIndex[ent] = nil
+		PikminModelCount = PikminModelCount - 1
+	end
+
+	for _, e in ipairs(ents.FindByClass("pikmin_model")) do PikminModelRegister(e) end
+end
+
 --//Physics Fix
 --sv_crazyphysics_defuse 0
 --sv_crazyphysics_remove 0
@@ -324,27 +402,33 @@ for i=1,PikTypes do
 		cvars.AddChangeCallback("pik_damage"..i, function(name,ov,nv)
 			nv = math.Clamp(math.floor(tonumber(nv) or 0),0,40)
 			PikDamage[i] = nv
-			for _,v in ipairs(ents.FindByClass("pikmin")) do
-				if v.Color ~= i then continue end
-				v.Damage = nv/PikDamageDivider
+			for k = 1, PikminCount do
+				local v = PikminList[k]
+				if IsValid(v) and v.Color == i then
+					v.Damage = nv/PikDamageDivider
+				end
 			end
 		end)
 		cvars.AddChangeCallback("pik_health"..i, function(name,ov,nv)
 			ov = math.Clamp(math.floor(tonumber(ov) or 0),1,100)
 			nv = math.Clamp(math.floor(tonumber(nv) or 0),1,100)
 			PikHealth[i] = nv
-			for _,v in ipairs(ents.FindByClass("pikmin")) do
-				if v.Color ~= i then continue end
-				if v.PikHP >= ov then v.PikHP = nv end
+			for k = 1, PikminCount do
+				local v = PikminList[k]
+				if IsValid(v) and v.Color == i and v.PikHP >= ov then
+					v.PikHP = nv
+				end
 			end
 		end)
 		cvars.AddChangeCallback("pik_speed"..i, function(name,ov,nv)
 			nv = math.Clamp(math.floor(tonumber(nv) or 0),50,3000)
 			PikSpeed[i] = nv
-			for _,v in ipairs(ents.FindByClass("pikmin")) do
-				if v.Color ~= i then continue end
-				v.BaseMoveForce = nv
-				v.MoveForce = v.BaseMoveForce + v.Level*(v.Color == 5 and 320 or (v.Color == 4 or v.Color == 8) and 150 or 250)
+			for k = 1, PikminCount do
+				local v = PikminList[k]
+				if IsValid(v) and v.Color == i then
+					v.BaseMoveForce = nv
+					v.MoveForce = v.BaseMoveForce + v.Level*(v.Color == 5 and 320 or (v.Color == 4 or v.Color == 8) and 150 or 250)
+				end
 			end
 		end)
 	end

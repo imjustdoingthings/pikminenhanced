@@ -86,7 +86,7 @@ resource.AddFile("materials/weapons/pikmincommand.vmt")
 
 --//Functions
 function PikminCreateServer(ply,args)
-	if #ents.FindByClass("pikmin")+#ents.FindByClass("pikmin_sprout") > PikiMaxField then return false end
+	if PikminCount+PikminSproutCount > PikiMaxField then return false end
 	local color,level = args.color or 1,args.level or 0
 	local ent = ents.Create("pikmin")
 	ent.Olimar = ply
@@ -103,7 +103,7 @@ function PikminCreateServer(ply,args)
 end
 
 function PikminCreateSproutServer(onion,pos,color)
-	if #ents.FindByClass("pikmin")+#ents.FindByClass("pikmin_sprout") >= PikiMaxField then return false end
+	if PikminCount+PikminSproutCount >= PikiMaxField then return false end
 	local ent = ents.Create("pikmin_sprout")
 	ent.Color = color or onion.Color or 1
 	ent:SetPos(pos)
@@ -133,7 +133,7 @@ function PikminCreate(ply,cmd,args)
 	
 	if qty > 1 then undo.Create("Pikmin ("..qty..")") end
 	
-	local currentPikminCount = #ents.FindByClass("pikmin") + #ents.FindByClass("pikmin_sprout")
+	local currentPikminCount = PikminCount + PikminSproutCount
 	local tr = util.QuickTrace(ply:GetShootPos(), ply:GetAimVector() * 400, ply)
 	local spawnBase = tr.Hit and tr.HitPos or (ply:GetShootPos() + ply:GetAimVector() * 200)
 	
@@ -203,7 +203,7 @@ function PikminCreateSprout(ply,cmd,args)
 	
 	if qty > 1 then undo.Create("Pikmin Sprout ("..qty..")") end
 	
-	local currentPikminCount = #ents.FindByClass("pikmin") + #ents.FindByClass("pikmin_sprout")
+	local currentPikminCount = PikminCount + PikminSproutCount
 	
 	for i = 1, qty do
 		if currentPikminCount >= PikiMaxField then break end
@@ -249,7 +249,7 @@ function PikminCreateSprout(ply,cmd,args)
 end
 
 function PikminPlayerFunc(ply,cmd,args)
-	if #ents.FindByClass("pikmin")+#ents.FindByClass("pikmin_sprout") >= PikiMaxField then return end
+	if PikminCount+PikminSproutCount >= PikiMaxField then return end
 	if not args[1] then return end
 	local color = 1
 	if args[1] == "red" then color = 1
@@ -568,8 +568,9 @@ hook.Add("PlayerShouldTakeDamage", "OMGPIKMINDONTHURTMEH", PikDontHitPlayer)
 -- find all Pikmin currently attached to an entity
 local function GetLatchedPikmin(ent)
 	local latched = {}
-	for _, v in ipairs(ents.FindByClass("pikmin")) do
-		if v.Attacking and v:GetParent() == ent then
+	for i = 1, PikminCount do
+		local v = PikminList[i]
+		if IsValid(v) and v.Attacking and v:GetParent() == ent then
 			table.insert(latched, v)
 		end
 	end
@@ -643,9 +644,9 @@ end)
 timer.Create("PikminNPCTargetForceUpdate", 0.25, 0, function()
 	if not cvars.Bool("pik_npc_target_pikmin") then return end
 	
-	local piks = ents.FindByClass("pikmin")
-	if #piks == 0 then return end
-	
+	if PikminCount == 0 then return end
+	local piks = PikminList
+
 	for _, npc in ipairs(ents.GetAll()) do
 		if IsValid(npc) and npc:IsNPC() and npc:Health() > 0 then
 			-- check if the NPC is targeting the player/Olimar or is hostile to them
@@ -668,7 +669,8 @@ timer.Create("PikminNPCTargetForceUpdate", 0.25, 0, function()
 				local minDist = 1000 -- max detection distance
 				local npcPos = npc:GetPos()
 				
-				for _, pik in ipairs(piks) do
+				for i = 1, PikminCount do
+					local pik = piks[i]
 					if IsValid(pik) and not pik.Dead then
 						local dist = npcPos:Distance(pik:GetPos())
 						if dist < minDist then

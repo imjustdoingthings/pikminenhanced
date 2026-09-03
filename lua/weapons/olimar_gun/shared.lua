@@ -259,6 +259,8 @@ function SWEP:PrimaryAttack()
 end
 
 function SWEP:SecondaryAttack()
+	-- Charge logic runs server-side
+	if not SERVER then return end
 	if self.Whistling then return end
 	if self.ChargeTick and CurTime()-self.ChargeTick < 0.5 then return end
 	local tr = util.QuickTrace(self.Owner:GetShootPos(), (self.Owner:GetAimVector() * 3000), self.Owner)
@@ -282,8 +284,9 @@ function SWEP:SecondaryAttack()
 		else
 			chargetype = nil
 		end
-		for _,v in ipairs(ents.FindByClass("pikmin")) do
-			if v.Olimar == self.Owner and not v.Carrying and not v.Drinking and not v:IsOnFire() and not v.Drowning and not v.Poison and not v.Attacking and not v.AttackTarget and (chargetype and (v.Color == chargetype.Color and v.Level == chargetype.Level) or not chargetype) then
+		for i = 1, PikminCount do
+			local v = PikminList[i]
+			if IsValid(v) and v.Olimar == self.Owner and not v.Carrying and not v.Drinking and not v:IsOnFire() and not v.Drowning and not v.Poison and not v.Attacking and not v.AttackTarget and (chargetype and (v.Color == chargetype.Color and v.Level == chargetype.Level) or not chargetype) then
 				charged = true
 				v:Charge(tr.Entity)
 			end
@@ -325,15 +328,21 @@ function SWEP:Think()
 			local whistleRange = (10 + diffTime*150) * 1.75
 			local hasPluck = self.Owner:GetNWBool("pikipluck",false)
 			if hasPluck then
-				for _,v in ipairs(ents.FindByClass("pikmin_sprout")) do
-					local dist = util.DistanceToLine(self.Owner:GetShootPos(), tr.HitPos, v:GetPos())
-					if dist <= whistleRange then
-						v:Pluck(self.Owner,true)
+				-- Plucking unregisters sprouts mid-loop, so skip invalid entries
+				for i = 1, PikminSproutCount do
+					local v = PikminSproutList[i]
+					if IsValid(v) then
+						local dist = util.DistanceToLine(self.Owner:GetShootPos(), tr.HitPos, v:GetPos())
+						if dist <= whistleRange then
+							v:Pluck(self.Owner,true)
+						end
 					end
 				end
 			end
 			local drownTick = CurTime() + 0.1
-			for _,v in ipairs(ents.FindByClass("pikmin")) do
+			for i = 1, PikminCount do
+				local v = PikminList[i]
+				if not IsValid(v) then continue end
 				local dist = util.DistanceToLine(self.Owner:GetShootPos(), tr.HitPos, v:GetPos())
 				if dist <= whistleRange and self.Owner:GetForward():Dot((self.Owner:GetPos()-v:GetPos()):GetNormalized()) < 0 then
 					if v:GetNWBool("Buried") then continue end
@@ -391,8 +400,9 @@ local function PikSWepKeyPress(ply, key)
 		local colorSeen = {}
 		local pikminByColor = {}
 		local maxDistSqr = 160000 -- 400^2
-		for _,v in ipairs(ents.FindByClass("pikmin")) do
-			if v.Olimar == ply and not v.Thrown and not v.Carrying and not v.Drinking and not v:IsOnFire() and not v.Attacking and not v.Poison and v:GetPos():DistToSqr(opos) <= maxDistSqr then
+		for i = 1, PikminCount do
+			local v = PikminList[i]
+			if IsValid(v) and v.Olimar == ply and not v.Thrown and not v.Carrying and not v.Drinking and not v:IsOnFire() and not v.Attacking and not v.Poison and v:GetPos():DistToSqr(opos) <= maxDistSqr then
 				if not colorSeen[v.Color] then
 					colorSeen[v.Color] = true
 					availableColors[#availableColors + 1] = v.Color
@@ -447,8 +457,9 @@ local function PikSWepKeyPress(ply, key)
 		local piki = {}
 		local opos = ply:GetPos()
 		local ctime = CurTime()
-		for _,v in ipairs(ents.FindByClass("pikmin")) do
-			if v.Olimar == ply and v.ThrowNext <= ctime and v:GetPos():Distance(opos) <= 200 and not v.Thrown and not v.Carrying and not v.Drinking and not v:IsOnFire() and not v.Attacking and not v.Poison then
+		for i = 1, PikminCount do
+			local v = PikminList[i]
+			if IsValid(v) and v.Olimar == ply and v.ThrowNext <= ctime and v:GetPos():Distance(opos) <= 200 and not v.Thrown and not v.Carrying and not v.Drinking and not v:IsOnFire() and not v.Attacking and not v.Poison then
 				table.insert(piki,v)
 			end
 		end
@@ -511,8 +522,9 @@ local function PikSWepKeyPress(ply, key)
 				local forward = eyeangles:Forward()
 				
 				--split by color
-				for _,v in ipairs(ents.FindByClass("pikmin")) do
-					if v.Olimar == ply and not v.AttackTarget and not v.Drowning and not v:IsOnFire() and not v.Carrying and not v.Called then
+				for i = 1, PikminCount do
+					local v = PikminList[i]
+					if IsValid(v) and v.Olimar == ply and not v.AttackTarget and not v.Drowning and not v:IsOnFire() and not v.Carrying and not v.Called then
 						disbanded = true
 						if v:GetPos():Distance(pos) >= 400 or v.Thrown or math.abs((v:GetPos()-pos)[3]) >= 120 then
 							v:Disband()
@@ -659,8 +671,9 @@ local function PikSWepKeyPress(ply, key)
 					end
 				end
 			else
-				for _,v in ipairs(ents.FindByClass("pikmin")) do
-					if v.Olimar == ply and not v.AttackTarget and not v.Drowning and not v:IsOnFire() and not v.Carrying and not v.Called then
+				for i = 1, PikminCount do
+					local v = PikminList[i]
+					if IsValid(v) and v.Olimar == ply and not v.AttackTarget and not v.Drowning and not v:IsOnFire() and not v.Carrying and not v.Called then
 						disbanded = true
 						v:Disband()
 					end
@@ -704,7 +717,10 @@ local function PikSWepKeyPress(ply, key)
 	elseif key == IN_WALK then
 		ply.SlowSpeed = ply:GetSlowWalkSpeed()
 		local valid = false
-		for _,v in ipairs(ents.FindByClass("pikmin")) do if v.Olimar == ply then valid = true break end end
+		for i = 1, PikminCount do
+			local v = PikminList[i]
+			if IsValid(v) and v.Olimar == ply then valid = true break end
+		end
 		if not valid then return end
 		ply:SetSlowWalkSpeed(1)
 		ply:GetActiveWeapon().Swarm = true
@@ -789,7 +805,6 @@ local MinPikiDistance = 40000
 
 function SWEP:DrawHUD()
 	if HideOlimarHUD then return end
-	local pikEnts = ents.FindByClass("pikmin_model")
 	local CurPik = 0
 	local MinDist = MinPikiDistance
 	local opos = LocalPlayer():GetPos()
@@ -797,7 +812,9 @@ function SWEP:DrawHUD()
 	local selectedColor = LocalPlayer():GetNWInt("SelectedPikiColor", 0)
 	local ourEnts = 0
 	local selectedDist = MinPikiDistance
-	for k,v in ipairs(pikEnts) do
+	for k = 1, PikminModelCount do
+		local v = PikminModelList[k]
+		if not IsValid(v) then continue end
 		local parent = v:GetParent()
 		if not IsValid(parent) or parent:GetNWEntity("Olimar") ~= self.Owner then continue end
 		local seq = v:GetSequence()
@@ -824,7 +841,7 @@ function SWEP:DrawHUD()
 	end
 	local w,h = ScrW(),ScrH()
 	draw.RoundedBox(8, w - 138 - 64, h - 58, 128, 48, BoxColor)
-	draw.DrawText(ourEnts.." / "..#pikEnts,"DermaLarge",w-76 - 64,h-49,TextColor,TEXT_ALIGN_CENTER)
+	draw.DrawText(ourEnts.." / "..PikminModelCount,"DermaLarge",w-76 - 64,h-49,TextColor,TEXT_ALIGN_CENTER)
 	surface.SetMaterial(IconMat)
 	surface.SetDrawColor(IconColor)
 	local suv = CurPik * 0.0302734375
