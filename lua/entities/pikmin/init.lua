@@ -14,6 +14,21 @@ local cv_whitepoison = GetConVar("pik_white_poisongas")
 -- Don't treat other Pikmin as obstacles to hop over
 local function NotPikmin(e) return e:GetClass() ~= "pikmin" end
 
+-- Squad ordering by colour, used to sort the follow formation
+-- note: come back to this later for Glow and Ice Pikmin
+-- note 2: let's hope that time actually comes if the stupid animations ever port correctly
+local MeshColorOrder = {
+	[1] = 1, -- Red
+	[2] = 2, -- Yellow
+	[3] = 3, -- Blue
+	[4] = 4, -- Purple
+	[5] = 5, -- White
+	[7] = 6, -- Winged
+	[8] = 7, -- Rock
+	[6] = 8, -- Bulbmin
+	[9] = 9  -- Mushroom
+}
+
 --[[
 --//Animations//--
 Running (1)
@@ -140,6 +155,7 @@ end
 function ENT:Disband(pos, leader, offset)
 	if self.Carrying then self:Drop() end
 	self.Dismissed = true
+	if IsValid(self.Olimar) then self.Olimar.PikiSquadDirty = true end
 	self.Olimar = nil
 	self:SetNWEntity("Olimar",self)
 	self.AttackTarget = nil
@@ -186,6 +202,7 @@ end
 function ENT:Join(parent)
 	if self.Dismissed then
 		self.Dismissed = false
+		if IsValid(parent) then parent.PikiSquadDirty = true end
 		self.Olimar = parent
 		self:SetNWEntity("Olimar",parent)
 		self.DisbandLeader = nil
@@ -393,6 +410,8 @@ function ENT:Carry(obj)
 end
 
 function ENT:Think()
+	-- Cleared up
+	self.PhysIdle = false
 	if self.Dead then return end
 	if self.IsHeldForThrow then
 		if IsValid(self.PikMdl) then
@@ -523,169 +542,166 @@ function ENT:Think()
 		local isPlayAsPikmin = isOlimarPlayer and olimar:GetNWBool("ispikmin", false)
 		local useMesh = cv_mesh:GetBool() and not self.Dismissed and not self.Attacking and not self.Carrying and not self.Poison and not olimar.SwarmVec and not isSwarming and not isPlayAsPikmin
 		if useMesh then
-			-- update squad mesh positions once per frame
-			if not olimar.LastSquadUpdate or olimar.LastSquadUpdate ~= CTime then
-				olimar.LastSquadUpdate = CTime
+			-- Rebuilding and sorting the squad is O(n log n) 
+			local held = olimar:GetNWEntity("piki")
+			local selectedColor = (IsValid(held) and held.Color) or olimar:GetNWInt("SelectedPikiColor", 0)
+			if olimar.PikiSquadColor ~= selectedColor then olimar.PikiSquadDirty = true end
+			if not self.MeshIndex then olimar.PikiSquadDirty = true end
+
+			if olimar.PikiSquadDirty or not olimar.NextSquadSort or CTime >= olimar.NextSquadSort then
+				olimar.PikiSquadDirty = nil
+				olimar.PikiSquadColor = selectedColor
+				olimar.NextSquadSort = CTime + 0.25
 
 				local squad = {}
 				for i = 1, PikminCount do
 					local p = PikminList[i]
 					if IsValid(p) and p.Olimar == olimar and not p.Dismissed and not p.Attacking and not p.Carrying and not p.Poison and not p.Dead then
-						table.insert(squad, p)
+						squad[#squad + 1] = p
 					end
 				end
 				
-				local held = olimar:GetNWEntity("piki")
-				local selectedColor = (IsValid(held) and held.Color) or olimar:GetNWInt("SelectedPikiColor", 0)
+				-- Collapse colour priority / level / entindex into one number so the
+				-- comparator is one compare
+				for i = 1, #squad do
+					local p = squad[i]
+					local pri = (p.Color == selectedColor) and 0 or (MeshColorOrder[p.Color] or 99)
+					p.MeshSortKey = pri * 1000000000 + math.min(p.Level or 0, 99) * 10000000 + p:EntIndex()
+				end
+				table.sort(squad, function(a, b) return a.MeshSortKey < b.MeshSortKey end)
 				
-				local defaultOrder = {
-					[1] = 1, -- Red
-					[2] = 2, -- Yellow
-					[3] = 3, -- Blue
-					[4] = 4, -- Purple
-					[5] = 5, -- White
-					[7] = 6, -- Winged
-					[8] = 7, -- Rock
-					[6] = 8, -- Bulbmin
-					[9] = 9  -- Mushroom
-				}
-				-- note: come back to this later for Glow and Ice Pikmin
-				-- note 2: let's hope that time actually comes if the stupid animations ever port correctly
-
-				table.sort(squad, function(a, b)
-					local pA = (a.Color == selectedColor) and 0 or (defaultOrder[a.Color] or 99)
-					local pB = (b.Color == selectedColor) and 0 or (defaultOrder[b.Color] or 99)
-					
-					if pA ~= pB then
-						return pA < pB
-					end
-					
-					if a.Level ~= b.Level then
-						return a.Level < b.Level
-					end
-					return a:EntIndex() < b:EntIndex()
-				end)
-				
-				for k, p in ipairs(squad) do
+				local squadSize = #squad
+				olimar.PikiSquadSize = squadSize
+				for k = 1, squadSize do
+					local p = squad[k]
 					p.MeshIndex = k
-					p.MeshSquadSize = #squad
+					p.MeshSquadSize = squadSize
 				end
+			end
+
+			-- the smoothed heading is shared by the whole squad, so step it once per tick
+			if olimar.LastMeshAngleUpdate ~= CTime then
+				olimar.LastMeshAngleUpdate = CTime
+				local targetYaw = olimar:GetAngles().y
+				if not olimar.PikiMeshAngle then olimar.PikiMeshAngle = targetYaw end
+				olimar.PikiMeshAngle = math.ApproachAngle(olimar.PikiMeshAngle, targetYaw, FrameTime() * 120 * (olimar.PikiSquadSize or 1))
+				local smoothedAng = Angle(0, olimar.PikiMeshAngle, 0)
+				olimar.PikiMeshForward = smoothedAng:Forward()
+				olimar.PikiMeshRight = smoothedAng:Right()
 			end
 			-- ok crazy math time 
 
 			if self.MeshIndex then
 				local k = self.MeshIndex
 				local squadSize = self.MeshSquadSize or 1
-				local squadScale = 0.9 + math.min(100, squadSize) / 200
 				local spacingScale = cv_mesh_space:GetFloat()
 				local shape = cv_mesh_shape:GetString()
+
+				-- This slot's offset only depends on these four inputs
+				if self.MeshCacheK ~= k or self.MeshCacheN ~= squadSize
+					or self.MeshCacheShape ~= shape or self.MeshCacheSpacing ~= spacingScale then
+					self.MeshCacheK, self.MeshCacheN = k, squadSize
+					self.MeshCacheShape, self.MeshCacheSpacing = shape, spacingScale
+					local squadScale = 0.9 + math.min(100, squadSize) / 200
 				
-				local localX, localY = 0, 0
+					local localX, localY = 0, 0
 				
-				if shape == "circle" then
-					local ring = 0
-					local ringIndex = 1
-					local ringCount = 1
-					local remaining = k
-					while remaining > 0 do
-						local ringCapacity = (ring == 0) and 1 or (ring * 6)
-						if remaining <= ringCapacity then
-							ringIndex = remaining
-							ringCount = ringCapacity
-							remaining = 0
-						else
-							remaining = remaining - ringCapacity
-							ring = ring + 1
+					if shape == "circle" then
+						local ring = 0
+						local ringIndex = 1
+						local ringCount = 1
+						local remaining = k
+						while remaining > 0 do
+							local ringCapacity = (ring == 0) and 1 or (ring * 6)
+							if remaining <= ringCapacity then
+								ringIndex = remaining
+								ringCount = ringCapacity
+								remaining = 0
+							else
+								remaining = remaining - ringCapacity
+								ring = ring + 1
+							end
 						end
-					end
-					local rVal = (ring == 0) and 0 or (28 + ring * 22) * squadScale * spacingScale
-					local theta = (ringCount == 1) and 0 or (ringIndex / ringCount) * 2 * math.pi
-					localX = -70 * squadScale * spacingScale + rVal * math.cos(theta)
-					localY = rVal * math.sin(theta)
-				elseif shape == "square" then
-					local width = math.ceil(math.sqrt(squadSize))
-					local r = math.floor((k - 1) / width) + 1
-					local c = ((k - 1) % width) + 1
-					local col_centered = c - (width + 1) / 2
-					localX = -45 * squadScale * spacingScale - (r - 1) * 18 * squadScale * spacingScale
-					localY = col_centered * 18 * squadScale * spacingScale
-				elseif shape == "diamond" then
-					local width = math.ceil(math.sqrt(squadSize))
-					local r = math.floor((k - 1) / width) + 1
-					local c = ((k - 1) % width) + 1
-					local row_centered = r - (width + 1) / 2
-					local col_centered = c - (width + 1) / 2
-					local gridX = row_centered * 18 * squadScale * spacingScale
-					local gridY = col_centered * 18 * squadScale * spacingScale
-					local rotX = (gridX - gridY) * 0.7071
-					local rotY = (gridX + gridY) * 0.7071
-					localX = -70 * squadScale * spacingScale + rotX
-					localY = rotY
-				elseif shape == "triangle" then
-					local r = 1
-					local col = 1
-					local remaining = k
-					while remaining > 0 do
-						local rowCapacity = 1 + r * 2
-						if remaining <= rowCapacity then
-							col = remaining
-							remaining = 0
-						else
-							remaining = remaining - rowCapacity
-							r = r + 1
+						local rVal = (ring == 0) and 0 or (28 + ring * 22) * squadScale * spacingScale
+						local theta = (ringCount == 1) and 0 or (ringIndex / ringCount) * 2 * math.pi
+						localX = -70 * squadScale * spacingScale + rVal * math.cos(theta)
+						localY = rVal * math.sin(theta)
+					elseif shape == "square" then
+						local width = math.ceil(math.sqrt(squadSize))
+						local r = math.floor((k - 1) / width) + 1
+						local c = ((k - 1) % width) + 1
+						local col_centered = c - (width + 1) / 2
+						localX = -45 * squadScale * spacingScale - (r - 1) * 18 * squadScale * spacingScale
+						localY = col_centered * 18 * squadScale * spacingScale
+					elseif shape == "diamond" then
+						local width = math.ceil(math.sqrt(squadSize))
+						local r = math.floor((k - 1) / width) + 1
+						local c = ((k - 1) % width) + 1
+						local row_centered = r - (width + 1) / 2
+						local col_centered = c - (width + 1) / 2
+						local gridX = row_centered * 18 * squadScale * spacingScale
+						local gridY = col_centered * 18 * squadScale * spacingScale
+						local rotX = (gridX - gridY) * 0.7071
+						local rotY = (gridX + gridY) * 0.7071
+						localX = -70 * squadScale * spacingScale + rotX
+						localY = rotY
+					elseif shape == "triangle" then
+						local r = 1
+						local col = 1
+						local remaining = k
+						while remaining > 0 do
+							local rowCapacity = 1 + r * 2
+							if remaining <= rowCapacity then
+								col = remaining
+								remaining = 0
+							else
+								remaining = remaining - rowCapacity
+								r = r + 1
+							end
 						end
-					end
-					local rowCapacityReal = 1 + r * 2
-					local col_centered = col - (rowCapacityReal + 1) / 2
-					localX = -35 * squadScale * spacingScale - (r - 1) * 18 * squadScale * spacingScale
-					localY = col_centered * 18 * squadScale * spacingScale
-				elseif shape == "hexagon" then
-					local width = math.ceil(math.sqrt(squadSize))
-					local r = math.floor((k - 1) / width) + 1
-					local c = ((k - 1) % width) + 1
-					local col_centered = c - (width + 1) / 2
-					local colSpacing = 18 * squadScale * spacingScale
-					local rowSpacing = 15.588 * squadScale * spacingScale
-					local shift = (r % 2 == 0) and 0.5 or 0
-					localX = -45 * squadScale * spacingScale - (r - 1) * rowSpacing
-					localY = (col_centered + shift) * colSpacing
-				else -- default: wedge
-					local r = 1
-					local col = 1
-					local remaining = k
-					while remaining > 0 do
-						local rowCapacity = 1 + r * 2
-						if remaining <= rowCapacity then
-							col = remaining
-							remaining = 0
-						else
-							remaining = remaining - rowCapacity
-							r = r + 1
+						local rowCapacityReal = 1 + r * 2
+						local col_centered = col - (rowCapacityReal + 1) / 2
+						localX = -35 * squadScale * spacingScale - (r - 1) * 18 * squadScale * spacingScale
+						localY = col_centered * 18 * squadScale * spacingScale
+					elseif shape == "hexagon" then
+						local width = math.ceil(math.sqrt(squadSize))
+						local r = math.floor((k - 1) / width) + 1
+						local c = ((k - 1) % width) + 1
+						local col_centered = c - (width + 1) / 2
+						local colSpacing = 18 * squadScale * spacingScale
+						local rowSpacing = 15.588 * squadScale * spacingScale
+						local shift = (r % 2 == 0) and 0.5 or 0
+						localX = -45 * squadScale * spacingScale - (r - 1) * rowSpacing
+						localY = (col_centered + shift) * colSpacing
+					else -- default: wedge
+						local r = 1
+						local col = 1
+						local remaining = k
+						while remaining > 0 do
+							local rowCapacity = 1 + r * 2
+							if remaining <= rowCapacity then
+								col = remaining
+								remaining = 0
+							else
+								remaining = remaining - rowCapacity
+								r = r + 1
+							end
 						end
+						local rowCapacityReal = 1 + r * 2
+						local col_centered = col - (rowCapacityReal + 1) / 2
+						local rVal = (35 + r * 18) * squadScale * spacingScale
+						local thetaDiv = 0.7 + 0.14 * r
+						local theta = math.pi + (col_centered * (0.32 * squadScale * spacingScale) / thetaDiv)
+						localX = rVal * math.cos(theta)
+						localY = rVal * math.sin(theta)
 					end
-					local rowCapacityReal = 1 + r * 2
-					local col_centered = col - (rowCapacityReal + 1) / 2
-					local rVal = (35 + r * 18) * squadScale * spacingScale
-					local thetaDiv = 0.7 + 0.14 * r
-					local theta = math.pi + (col_centered * (0.32 * squadScale * spacingScale) / thetaDiv)
-					localX = rVal * math.cos(theta)
-					localY = rVal * math.sin(theta)
+					self.MeshLocalX, self.MeshLocalY = localX, localY
 				end
-				-- I hope this is performant enough theoretically but it will do for now, will focus on optimization another time
-				
-				if not olimar.PikiMeshAngle then
-					olimar.PikiMeshAngle = olimar:GetAngles().y
-				end
-				
-				local targetYaw = olimar:GetAngles().y
-				olimar.PikiMeshAngle = math.ApproachAngle(olimar.PikiMeshAngle, targetYaw, FrameTime() * 120)
-				
-				local smoothedAng = Angle(0, olimar.PikiMeshAngle, 0)
-				local smoothedForward = smoothedAng:Forward()
-				local smoothedRight = smoothedAng:Right()
+
+				local localX, localY = self.MeshLocalX, self.MeshLocalY
 				
 				local yMul = self.Color == 4 and 1.25 or 1.0 -- Purples spread a bit more
-				targetPos = olimar:GetPos() + smoothedForward * localX + smoothedRight * (localY * yMul)
+				targetPos = olimar:GetPos() + olimar.PikiMeshForward * localX + olimar.PikiMeshRight * (localY * yMul)
 				minDist = 8
 			else
 				targetPos = olimar:GetPos()
@@ -1195,6 +1211,9 @@ function ENT:Think()
 		local isMovingDisband = self.DismissPos or (IsValid(self.DisbandLeader) and (not self.DisbandGathered or CTime < (self.DisbandSpreadTimer or 0)))
 		if not self.Thrown and (not self.Dismissed or isMovingDisband or OnFire or self.Carrying or self.Poison) and targetDist >= minDist and CTime >= self.NextHop then
 			self.NextHop = CTime + 0.1
+			-- may have been asleep; force is ignored on a sleeping object
+			self.PhysIdle = false
+			self.Phys:Wake()
 			
 			if self.Carrying and self.CarryObject:GetVelocity():Length() >= 5 and not self.CarryObject.CarrySound:IsPlaying() then
 				self.CarryObject.CarrySound:Play()
@@ -1281,7 +1300,14 @@ function ENT:Think()
 			if max ~= 0 and self.AttackTarget:GetNWInt("piki") >= self.AttackTarget:GetNWInt("pikimax") then self.AttackTarget = nil end
 		end
 	end
-	
+	if self.Dismissed and not self.PikPly and self.Color ~= 7 and speed < 5
+		and not self.Thrown and not self.Attacking and not self.Carrying and not self.Drowning
+		and not self.Poison and not self.ShakingOff and not OnFire
+		and not IsValid(self.AttackTarget) and not self.DismissPos and not IsValid(self.DisbandLeader) then
+		self.PhysIdle = true
+	end
+
+	self:UpdateShadowAngle()
 	self:NextThink(CurTime() + 0.03)
 	return true
 end
@@ -1409,6 +1435,7 @@ end
 
 function ENT:OnRemove()
 	PikminUnregister(self)
+	if IsValid(self.Olimar) then self.Olimar.PikiSquadDirty = true end
 	if IsValid(self.CarryObject) then
 		local npik = self.CarryObject:GetNWInt("piki",1)-1
 		if npik <= 0 then
@@ -1715,16 +1742,42 @@ function ENT:LatchOn(ent)
 	self:SetParent(ent)
 end
 
---//Used to make the pikmin keep their current angle and face the player or attack target
-function ENT:PhysicsSimulate(phys, delta)
-	local pos = IsValid(self.AttackTarget) and self.AttackTarget:GetPos() or self.Olimar and self.Olimar:GetPos() or self:GetPos()
-	phys:Wake()
-	if self.params == nil then self.params = table.Copy(BaseShadowParams) self.params.angle = self:GetAngles() end
+--//Shadow control params.
+function ENT:EnsureShadowParams()
 	local params = self.params
-	params.pos = Vector(0, 0, 0)
-	-- ShakingOff: lock angle so the Pikmin tumbles freely without shadow control fighting the physics
-	params.angle = (self.Dismissed or self.Thrown or self.Attacking or self.Carrying or self.ShakingOff) and self.params.angle or (pos - self:GetPos()):Angle()
-	params.angle.p = self.Color == 7 and 25 or 0
+	if not params then
+		params = table.Copy(BaseShadowParams)
+		self.params = params
+	end
+	-- pos is always the origin, so allocate it once
+	if not isvector(params.pos) then params.pos = Vector(0, 0, 0) end
+	-- angle is written in place, so it has to survive a duplicator paste as a real Angle
+	if not isangle(params.angle) then params.angle = self:GetAngles() end
+	return params
+end
+
+function ENT:UpdateShadowAngle()
+	local params = self:EnsureShadowParams()
+	local angle = params.angle
+	-- lock angle so the Pikmin tumbles freely and doesn't have shadow control fighting the physics
+	if not (self.Dismissed or self.Thrown or self.Attacking or self.Carrying or self.ShakingOff) then
+		local target = IsValid(self.AttackTarget) and self.AttackTarget or (IsValid(self.Olimar) and self.Olimar or nil)
+		if target then
+			local mypos, tpos = self:GetPos(), target:GetPos()
+			local dx, dy = tpos.x - mypos.x, tpos.y - mypos.y
+			-- straight to the yaw; the old (tpos-mypos):Angle() allocated two Vectors and an Angle
+			angle:SetUnpacked(0, (dx == 0 and dy == 0) and 0 or math.deg(math.atan2(dy, dx)), 0)
+		else
+			angle:SetUnpacked(0, 0, 0)
+		end
+	end
+	angle.p = self.Color == 7 and 25 or 0
+end
+
+function ENT:PhysicsSimulate(phys, delta)
+	if self.PhysIdle then return end
+	local params = self:EnsureShadowParams()
+	phys:Wake()
 	params.deltatime = delta
 	phys:ComputeShadowControl(params)
 end
@@ -1936,3 +1989,4 @@ function ENT:PostEntityPaste(ply,ent,created)
 end
 
 -- this code is so chonky, I wonder if we can cut down.
+-- mfw it got bigger

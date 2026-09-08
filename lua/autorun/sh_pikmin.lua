@@ -262,9 +262,43 @@ if SERVER then
 		PikminSproutCount = PikminSproutCount - 1
 	end
 
+	-- NPCs
+	local npcIndex = {}
+	PikminNPCList, PikminNPCCount = {}, 0
+
+	function PikminNPCRegister(ent)
+		if npcIndex[ent] then return end
+		PikminNPCCount = PikminNPCCount + 1
+		PikminNPCList[PikminNPCCount] = ent
+		npcIndex[ent] = PikminNPCCount
+	end
+
+	function PikminNPCUnregister(ent)
+		local slot = npcIndex[ent]
+		if not slot then return end
+		local last = PikminNPCList[PikminNPCCount]
+		PikminNPCList[slot] = last
+		npcIndex[last] = slot
+		PikminNPCList[PikminNPCCount] = nil
+		npcIndex[ent] = nil
+		PikminNPCCount = PikminNPCCount - 1
+	end
+
+	hook.Add("OnEntityCreated", "PikminNPCRegistry", function(ent)
+		if not IsValid(ent) or not ent:IsNPC() then return end
+		PikminNPCRegister(ent)
+	end)
+
+	hook.Add("EntityRemoved", "PikminNPCRegistry", function(ent)
+		PikminNPCUnregister(ent)
+	end)
+
 	-- Catch up on existing entities if scripts have reloaded
 	for _, e in ipairs(ents.FindByClass("pikmin")) do PikminRegister(e) end
 	for _, e in ipairs(ents.FindByClass("pikmin_sprout")) do PikminSproutRegister(e) end
+	for _, e in ipairs(ents.GetAll()) do
+		if IsValid(e) and e:IsNPC() then PikminNPCRegister(e) end
+	end
 end
 
 if CLIENT then

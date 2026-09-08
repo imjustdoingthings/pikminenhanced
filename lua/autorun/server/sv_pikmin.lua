@@ -621,8 +621,10 @@ hook.Add("EntityTakeDamage", "PikminNPCShakeOff", function(ent, dmgInfo)
 end)
 
 -- NPCs treat Pikmin as higher-priority enemies than players
+local cv_npctarget = GetConVar("pik_npc_target_pikmin")
+
 hook.Add("OnEntityCreated", "PikminNPCTargetPriority", function(ent)
-	if not cvars.Bool("pik_npc_target_pikmin") then return end
+	if not cv_npctarget:GetBool() then return end
 	timer.Simple(0.2, function() -- 0.2s delay (hopefully) ensures entity is fully initialized before altering relationships
 		if not IsValid(ent) then return end
 		if ent:IsNPC() then
@@ -630,8 +632,9 @@ hook.Add("OnEntityCreated", "PikminNPCTargetPriority", function(ent)
 			ent:AddRelationship("pikmin D_HT 99")
 			ent.PikminRelationshipSet = true
 		elseif ent:GetClass() == "pikmin" then
-			for _, npc in ipairs(ents.GetAll()) do
-				if IsValid(npc) and npc:IsNPC() then
+			for i = 1, PikminNPCCount do
+				local npc = PikminNPCList[i]
+				if IsValid(npc) then
 					npc:AddRelationship("pikmin D_HT 99")
 					npc.PikminRelationshipSet = true
 				end
@@ -642,16 +645,18 @@ end)
 
 -- Force-update NPC target schedules
 timer.Create("PikminNPCTargetForceUpdate", 0.25, 0, function()
-	if not cvars.Bool("pik_npc_target_pikmin") then return end
+	if not cv_npctarget:GetBool() then return end
 	
-	if PikminCount == 0 then return end
+	if PikminCount == 0 or PikminNPCCount == 0 then return end
 	local piks = PikminList
+	local plys = player.GetAll() -- hoisted as once upon a time this would allocate a table per NPC
 
-	for _, npc in ipairs(ents.GetAll()) do
-		if IsValid(npc) and npc:IsNPC() and npc:Health() > 0 then
+	for n = 1, PikminNPCCount do
+		local npc = PikminNPCList[n]
+		if IsValid(npc) and npc:Health() > 0 then
 			-- check if the NPC is targeting the player/Olimar or is hostile to them
 			local isHostile = false
-			for _, ply in ipairs(player.GetAll()) do
+			for _, ply in ipairs(plys) do
 				if IsValid(ply) and (npc:Disposition(ply) == D_HT or npc:Disposition(ply) == D_FR) then
 					isHostile = true
 					break
@@ -666,15 +671,16 @@ timer.Create("PikminNPCTargetForceUpdate", 0.25, 0, function()
 				end
 
 				local closestPik = nil
-				local minDist = 1000 -- max detection distance
+				local minDistSqr = 1000 * 1000 -- max detection distance squared
 				local npcPos = npc:GetPos()
 				
+				-- squared compare so that common case costs no sqroots at all
 				for i = 1, PikminCount do
 					local pik = piks[i]
 					if IsValid(pik) and not pik.Dead then
-						local dist = npcPos:Distance(pik:GetPos())
-						if dist < minDist then
-							minDist = dist
+						local distSqr = npcPos:DistToSqr(pik:GetPos())
+						if distSqr < minDistSqr then
+							minDistSqr = distSqr
 							closestPik = pik
 						end
 					end
@@ -684,7 +690,7 @@ timer.Create("PikminNPCTargetForceUpdate", 0.25, 0, function()
 					local currentEnemy = npc:GetEnemy()
 					if currentEnemy ~= closestPik then
 						-- re-prioritize Pikmin
-						if not IsValid(currentEnemy) or currentEnemy:IsPlayer() or (currentEnemy:GetClass() == "pikmin" and minDist < npcPos:Distance(currentEnemy:GetPos()) - 50) then
+						if not IsValid(currentEnemy) or currentEnemy:IsPlayer() or (currentEnemy:GetClass() == "pikmin" and math.sqrt(minDistSqr) < npcPos:Distance(currentEnemy:GetPos()) - 50) then
 							npc:SetEnemy(closestPik)
 							npc:UpdateEnemyMemory(closestPik, closestPik:GetPos())
 						end
