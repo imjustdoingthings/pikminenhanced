@@ -458,7 +458,7 @@ net.Receive("PikiMasterOnionMenu", function()
 end)
 
 
---temp fix until next gmod update to display Olimar Gun info properly (https://github.com/Facepunch/garrysmod-issues/issues/5186)
+-- temp fix until next gmod update to display olimar gun info properly (https://github.com/Facepunch/garrysmod-issues/issues/5186)
 language.Add("olimar_gun",language.GetPhrase("olimar_gun"))
 language.Add("olimar_gun.purpose",language.GetPhrase("olimar_gun.purpose"))
 language.Add("olimar_gun.info1",language.GetPhrase("olimar_gun.info1"))
@@ -467,12 +467,12 @@ language.Add("olimar_gun.info3",language.GetPhrase("olimar_gun.info3"))
 language.Add("olimar_gun.info4",language.GetPhrase("olimar_gun.info4"))
 language.Add("olimar_gun.info5",language.GetPhrase("olimar_gun.info5"))
 
---gamemode-specific features
+-- gamemode-specific features
 hook.Add("PreGamemodeLoaded","PikiGMPreLoad",function()
 	if GAMEMODE.FolderName == "sandbox" then include("pikmin_sandbox_cl.lua") end
 end)
 
---//Hooks
+-- hooks
 local function GetPlayerColor(ply)
 	if not IsValid(ply) then return end
 	if ply:IsBot() then return Color(0,0,0,30) end
@@ -511,8 +511,7 @@ end)
 
 hook.Add("ShouldCollide","PikiCollide",function(ent1,ent2)
 	if ent1:GetClass() == "pikmin" and ent2:GetClass() == "pikmin" then return false end
-	if ent1:GetClass() == "pikmin" and ent2:IsPlayer() and ent1:GetNWEntity("Olimar") == ent2 then local wep = ent2:GetActiveWeapon() if not IsValid(wep) or wep:GetClass() == "olimar_gun" then return false end end
-	return GAMEMODE:ShouldCollide(ent1,ent2)
+	if ent1:GetClass() == "pikmin" and ent2:IsPlayer() and ent1:GetOlimar() == ent2 then local wep = ent2:GetActiveWeapon() if not IsValid(wep) or wep:GetClass() == "olimar_gun" then return false end end
 end)
 
 gameevent.Listen("player_spawn")
@@ -521,7 +520,7 @@ hook.Add("player_spawn","PikiGlowPre",function(data)
 	ply.PikiColor = GetPlayerColor(ply)
 end)
 
---// Pikmin camera
+-- pikmin camera
 CreateConVar("pikmin_camera", "0", {FCVAR_ARCHIVE, FCVAR_USERINFO}, "Enable third-person Pikmin camera")
 CreateConVar("pikmin_camera_zoom", "2", {FCVAR_ARCHIVE, FCVAR_USERINFO}, "Pikmin camera zoom level (1=closest, 2=closer, 3=furthest)")
 CreateConVar("pikmin_camera_birds", "1", {FCVAR_ARCHIVE, FCVAR_USERINFO}, "Pikmin camera birds-eye level (1=standard, 2=mid, 3=full)")
@@ -538,7 +537,7 @@ local cameraPitchAngles = {
 	[3] = 82  -- full birds-eye
 }
 
--- Play the sound on convar changes
+-- play sound on convar changes
 local function PlayCameraAdjustSound()
 	surface.PlaySound("pikmin/camera.wav") -- ugh it's peak
 end
@@ -546,7 +545,7 @@ cvars.AddChangeCallback("pikmin_camera", PlayCameraAdjustSound, "PikCamToggleSou
 cvars.AddChangeCallback("pikmin_camera_zoom", PlayCameraAdjustSound, "PikCamZoomSound")
 cvars.AddChangeCallback("pikmin_camera_birds", PlayCameraAdjustSound, "PikCamBirdsSound")
 
--- Cycle commands
+-- cycle commands
 concommand.Add("pikmin_camera_toggle", function()
 	local cv = GetConVar("pikmin_camera")
 	local nextVal = cv:GetBool() and "0" or "1"
@@ -590,7 +589,7 @@ hook.Add("CalcView", "PikminThirdPersonCamera", function(ply, pos, angles, fov)
 	local targetDistance = cameraZoomDistances[zoomLvl]
 	local targetPitch = cameraPitchAngles[birdsLvl]
 	
-	-- Initialize smoothed variables if they don't exist
+	-- initialize smoothed variables if missing
 	if not ply.PikCamSmoothDistance then
 		ply.PikCamSmoothDistance = targetDistance
 	end
@@ -598,16 +597,16 @@ hook.Add("CalcView", "PikminThirdPersonCamera", function(ply, pos, angles, fov)
 		ply.PikCamSmoothPitch = targetPitch
 	end
 	
-	-- interpolate towards the targets over time
+	-- interpolate towards targets
 	local dT = FrameTime()
 	ply.PikCamSmoothDistance = Lerp(math.min(1.0, 8 * dT), ply.PikCamSmoothDistance, targetDistance)
 	ply.PikCamSmoothPitch = Lerp(math.min(1.0, 8 * dT), ply.PikCamSmoothPitch, targetPitch)
 	
-	-- Angles for the camera: lock pitch based on smoothed pitch, yaw matches player look yaw
+	-- camera angles: lock pitch to smoothed pitch, yaw matches player look
 	local camAngles = Angle(ply.PikCamSmoothPitch, angles.y, 0)
 	-- I'll come back to this later, since Olimar technically can't look up or down in the Pikmin games.
 
-	-- calculate camera head position offset (centered slightly above the player)
+	-- camera head offset slightly above player
 	local targetHeadPos = ply:GetPos() + Vector(0, 0, 48)
 	local pushBack = camAngles:Forward() * -ply.PikCamSmoothDistance
 	
@@ -640,7 +639,7 @@ hook.Add("UpdateAnimation", "PikminAlwaysLookStraight", function(ply, velocity, 
 	end
 end)
 
---//  always render the carry property/amount
+-- always render carry amount
 if CLIENT then
 	surface.CreateFont("PIKICARRYBIG",
 	{

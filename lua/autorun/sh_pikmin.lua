@@ -293,6 +293,38 @@ if SERVER then
 		PikminNPCUnregister(ent)
 	end)
 
+	-- cache player positions once per tick for pikmin lod
+	local plyPos, plyPosTime, plyPosCount = {}, -1, 0
+
+	function PikminPlayerPositions()
+		local now = CurTime()
+		if plyPosTime ~= now then
+			plyPosTime = now
+			local n = 0
+			for _, ply in ipairs(player.GetAll()) do
+				if IsValid(ply) and ply:Alive() then
+					n = n + 1
+					plyPos[n] = ply:GetPos()
+				end
+			end
+			for i = n + 1, plyPosCount do plyPos[i] = nil end
+			plyPosCount = n
+		end
+		return plyPos, plyPosCount
+	end
+
+	-- squared distance to nearest living player
+	function PikminNearestPlayerDistSqr(pos)
+		local list, n = PikminPlayerPositions()
+		if n == 0 then return nil end
+		local best = math.huge
+		for i = 1, n do
+			local d = pos:DistToSqr(list[i])
+			if d < best then best = d end
+		end
+		return best
+	end
+
 	-- Catch up on existing entities if scripts have reloaded
 	for _, e in ipairs(ents.FindByClass("pikmin")) do PikminRegister(e) end
 	for _, e in ipairs(ents.FindByClass("pikmin_sprout")) do PikminSproutRegister(e) end
@@ -385,6 +417,7 @@ CreateConVar("pik_purple_groundpound","1",{FCVAR_REPLICATED, FCVAR_ARCHIVE},"Ena
 CreateConVar("pik_superthrow","0",{FCVAR_REPLICATED, FCVAR_ARCHIVE},"you can do this now")
 CreateConVar("pik_shakeoff","1",{FCVAR_REPLICATED, FCVAR_ARCHIVE},"Allow players and NPCs to shake off latched Pikmin")
 CreateConVar("pik_npc_target_pikmin","0",{FCVAR_REPLICATED, FCVAR_ARCHIVE},"NPCs prioritize attacking Pikmin over players")
+CreateConVar("pik_lod","1",{FCVAR_REPLICATED, FCVAR_ARCHIVE},"Slow down the AI tick of idle dismissed Pikmin that are far from every player")
 CreateConVar("piki_mesh","0",{FCVAR_REPLICATED, FCVAR_ARCHIVE},"Enable PikiMesh squad formation")
 CreateConVar("piki_mesh_spacing","1.0",{FCVAR_REPLICATED, FCVAR_ARCHIVE},"PikiMesh spacing multiplier (0.1 to 5.0)")
 CreateConVar("piki_mesh_shape","wedge",{FCVAR_REPLICATED, FCVAR_ARCHIVE},"PikiMesh formation shape (wedge, circle, square, diamond, triangle, hexagon)")

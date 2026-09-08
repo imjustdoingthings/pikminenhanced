@@ -1,18 +1,18 @@
 include("shared.lua")
 
--- Cached vectors to avoid allocating each frame
+-- cached vectors to avoid allocating each frame
 local VEC_ZERO = Vector(0, 0, 0)
 local VEC_ONE = Vector(1, 1, 1)
 local CRUSH_SCALE = Vector(2.2, 2.2, 0.001)
 
--- Max render distance for leaf and poison sprites
+-- max render distance for leaf and poison sprites
 local SPRITE_DIST_SQR = 3000 * 3000
 
 function ENT:Initialize()
 	PikminModelRegister(self)
 end
 
--- Cache bone IDs for the current model once available
+-- cache bone ids for current model
 function ENT:RefreshBones()
 	local body = self:LookupBone("Pik_Body")
 	if not body then return end
@@ -27,15 +27,15 @@ end
 
 function ENT:Think()
 	local parent = self:GetParent()
-	local pValid = IsValid(parent)
+	local pik = IsValid(parent) and parent.GetThrown and parent or nil
 
 	-- sparkle trail while thrown
-	if pValid and parent:GetNWBool("Thrown") then
+	if pik and pik:GetThrown() then
 		self.NextSparkle = self.NextSparkle or 0
 		if CurTime() >= self.NextSparkle then
 			self.NextSparkle = CurTime() + 0.04
 
-			local col = DisbandColors[self:GetNWInt("Color", 1)] or Color(255, 255, 255)
+			local col = DisbandColors[self:GetPikColor()] or Color(255, 255, 255)
 			local pos = self:GetPos() + VectorRand() * 5
 
 			if not self.Emitter or not self.Emitter:IsValid() then
@@ -68,13 +68,13 @@ function ENT:Think()
 	local body = self.BodyBone
 	if not body then return end
 
-	local isCrushed = pValid and parent:GetNWBool("Crushed")
-	local isBuried = pValid and parent:GetNWBool("Buried")
-	local impactTime = self:GetNWFloat("GroundPoundImpactTime", 0)
+	local isCrushed = pik and pik:GetCrushed()
+	local isBuried = pik and pik:GetBuried()
+	local impactTime = self:GetGroundPoundImpactTime()
 	local poundDT = impactTime > 0 and (CurTime() - impactTime) or -1
 	local pounding = poundDT >= 0 and poundDT < 0.35
 
-	-- Reset bones back to normal once deformation ends
+	-- reset bones back to normal once deformation ends
 	if not isCrushed and not isBuried and not pounding then
 		if self.DeformDirty then
 			if self.MatrixApplied then
@@ -90,11 +90,10 @@ function ENT:Think()
 		return
 	end
 
-	-- Mark bones so they are reset when deformation ends
+	-- mark bones for reset when deformation ends
 	self.DeformDirty = true
 
-	-- the Pikmin 2 smush 
-    -- it is a flat render matrix with default bones
+	-- pikmin 2 flat crush matrix
 	if isCrushed then
 		if not self.MatrixApplied then
 			local mat = Matrix()
@@ -114,14 +113,14 @@ function ENT:Think()
 		self.MatrixApplied = nil
 	end
 
-	-- Rock Pikmin sinking animation calculated from BuryStart
+	-- rock pikmin sink animation calculated from burystart
 	if isBuried then
 		for i = 0, self:GetBoneCount() - 1 do
 			self:ManipulateBoneScale(i, VEC_ONE)
 		end
 		local progress = 0
-		if pValid then
-			local start = parent:GetNWFloat("BuryStart", 0)
+		if pik then
+			local start = pik:GetBuryStart()
 			if start > 0 then progress = math.Clamp((CurTime() - start) / 5.0, 0, 1) end
 		end
 		self:ManipulateBonePosition(body, Vector(Lerp(progress, -34, 0), 0, 0))
@@ -164,16 +163,16 @@ end
 function ENT:Draw()
 	self:DrawModel()
 
-	local dismissed = self:GetNWBool("Dismissed")
-	local poison = self:GetNWBool("Poison")
+	local dismissed = self:GetDismissed()
+	local poison = self:GetPoison()
 	if not dismissed and not poison then return end
 
-	-- Skip bone lookup and sprite drawing if out of range
+	-- skip sprites if out of range
 	if EyePos():DistToSqr(self:GetPos()) > SPRITE_DIST_SQR then return end
 
 	if self.BoneModel ~= self:GetModel() then self:RefreshBones() end
 
-	local lvl = self:GetNWInt("Level", 0)
+	local lvl = self:GetPikLevel()
 	local bone = (lvl == 1 and self.BudBone) or (lvl == 2 and self.FlowerBone) or self.LeafBone
 	if not bone then return end
 
@@ -185,7 +184,7 @@ function ENT:Draw()
 
 	if dismissed then
 		render.SetMaterial(DisbandLight)
-		render.DrawSprite(pos, 28, 28, DisbandColors[self:GetNWInt("Color", 1)])
+		render.DrawSprite(pos, 28, 28, DisbandColors[self:GetPikColor()] or color_white)
 	end
 	if poison then
 		render.SetMaterial(PoisonMat)

@@ -10,6 +10,11 @@ local cv_mesh_shape  = GetConVar("piki_mesh_shape")
 local cv_idle        = GetConVar("pik_idle")
 local cv_crushing    = GetConVar("pik_enable_crushing")
 local cv_whitepoison = GetConVar("pik_white_poisongas")
+local cv_lod         = GetConVar("pik_lod")
+
+-- lod distance thresholds for idle dismissed pikmin
+local LOD_MID_SQR  = 1500 * 1500
+local LOD_FAR_SQR  = 4000 * 4000
 
 -- Don't treat other Pikmin as obstacles to hop over
 local function NotPikmin(e) return e:GetClass() ~= "pikmin" end
@@ -79,7 +84,6 @@ end
 hook.Add("ShouldCollide","PikiCollide",function(ent1,ent2)
 	if ent1.PikMdl and ent2.PikMdl then return false end
 	if ent1.PikMdl and ent2:IsPlayer() and ent1.Olimar == ent2 then local wep = ent2:GetActiveWeapon() if not IsValid(wep) or wep:GetClass() == "olimar_gun" then return false end end
-	return GAMEMODE:ShouldCollide(ent1,ent2)
 end)
 
 function ENT:KeyValue(key,value)
@@ -110,14 +114,14 @@ function ENT:Initialize()
 	end
 	self.Level = self.Level or 0
 	local mdl = ents.Create("pikmin_model")
-	mdl:SetNWInt("Level",math.min(2,self.Level))
-	mdl:SetNWInt("Color",self.Color)
 	mdl:SetModel(ColorModelTable[(self.Color-1)*3+1+self.Level])
 	mdl:SetPos(self:GetPos())
 	mdl:SetAngles(self:GetAngles())
 	mdl:SetParent(self)
 	mdl:Spawn()
 	mdl:Activate()
+	mdl:SetPikLevel(math.min(2,self.Level))
+	mdl:SetPikColor(self.Color)
 	self.PikMdl = mdl
 	self.WingedIdle = self.Color == 7 and "swimming" or "idle"
 	self.PikHP = PikHealth[self.Color]
@@ -140,7 +144,7 @@ function ENT:Initialize()
 	self.Called = false
 	if not self.Olimar or self.Dismissed then self:Disband() end
 	if self.Olimar and IsValid(self.Olimar) and self.Olimar:GetNWBool("ispikmin") then self:Disband() end
-	self:SetNWEntity("Olimar",self.Olimar)
+	self:SetOlimar(self.Olimar or NULL)
 	--self.DrownCall = nil (used to help with drowning)
 	--self.DismissPos = nil (use this to make them disband into groups)
 end
@@ -157,9 +161,9 @@ function ENT:Disband(pos, leader, offset)
 	self.Dismissed = true
 	if IsValid(self.Olimar) then self.Olimar.PikiSquadDirty = true end
 	self.Olimar = nil
-	self:SetNWEntity("Olimar",self)
+	self:SetOlimar(self)
 	self.AttackTarget = nil
-	self.PikMdl:SetNWBool("Dismissed",true)
+	self.PikMdl:SetDismissed(true)
 	self.MeshIndex = nil
 	self.MeshSquadSize = nil
 
@@ -199,19 +203,27 @@ function ENT:Disband(pos, leader, offset)
 	end
 end
 
+-- wake up pikmin from idle/lod immediately
+function ENT:Rouse()
+	self.PhysIdle = false
+	if IsValid(self.Phys) then self.Phys:Wake() end
+	self:NextThink(CurTime())
+end
+
 function ENT:Join(parent)
 	if self.Dismissed then
 		self.Dismissed = false
+		self:Rouse()
 		if IsValid(parent) then parent.PikiSquadDirty = true end
 		self.Olimar = parent
-		self:SetNWEntity("Olimar",parent)
+		self:SetOlimar(parent)
 		self.DisbandLeader = nil
 		self.IsDisbandLeader = false
 		self.DisbandGathered = true
 		self.DisbandSpreadTimer = nil
 		if IsValid(self.PikMdl) then
-			self.PikMdl.CurAnim = "join"
-			self.PikMdl:SetNWBool("Dismissed",false)
+			self.PikMdl:SetAnim("join")
+			self.PikMdl:SetDismissed(false)
 		end
 		if not self.Drowning and not self.BurnTick and not self.Poison then
 			self.Called = true
@@ -225,8 +237,8 @@ function ENT:SetLevel(lvl)
 	if lvl > self.Level then self.PikHP = PikHealth[self.Color] end
 	self.Level = lvl
 	self.PikMdl:SetModel(ColorModelTable[(self.Color-1)*3+math.min(lvl+1,3)])
-	self.PikMdl.LastAnim = nil
-	self.PikMdl:SetNWInt("Level",lvl)
+	self.PikMdl:RefreshAnim() -- model changed, refresh anim
+	self.PikMdl:SetPikLevel(lvl)
 	self.MoveForce = self.BaseMoveForce + self.Level*(self.Color == 5 and 320 or (self.Color == 4 or self.Color == 8) and 150 or 250)
 end
 
@@ -234,6 +246,7 @@ function ENT:Charge(obj)
 	if self.Carrying or self.Drinking or self.BurnTick or self.Drowning or self.Attacking or self.AttackTarget then return end
 	if obj.PikIgnore then return end
 	self.AttackTarget = obj
+	self:Rouse()
 	local valid = IsCarryObject(obj)
 	self.IsCarry = valid
 	if valid then
@@ -415,13 +428,13 @@ function ENT:Think()
 	if self.Dead then return end
 	if self.IsHeldForThrow then
 		if IsValid(self.PikMdl) then
-			self.PikMdl.CurAnim = "drowning"
+			self.PikMdl:SetAnim("drowning")
 		end
 		return
 	end
 	if self.LastNWThrown ~= self.Thrown then
 		self.LastNWThrown = self.Thrown
-		self:SetNWBool("Thrown", self.Thrown)
+		self:SetThrown(self.Thrown or false)
 	end
 	
 	-- height detection for Purple Pikmin's groundpound
@@ -437,7 +450,7 @@ function ENT:Think()
 				if vel.z < -10 then
 					self.IsGroundPounding = true
 					if IsValid(self.PikMdl) then
-						self.PikMdl.CurAnim = "groundpound"
+						self.PikMdl:SetAnim("groundpound")
 					end
 				end
 			end
@@ -447,19 +460,19 @@ function ENT:Think()
 	end
 
 	-- skip all AI if crushed/squished
-	if self:GetNWBool("Crushed") then
+	if self:GetCrushed() then
 		self:NextThink(CurTime() + 0.03)
 		return true
 	end
 
 	-- skip all AI if buried (Rock Pikmin)
-	if self:GetNWBool("Buried") then
+	if self:GetBuried() then
 		-- Client handles sink animation from BuryStart
 		local elapsed = CurTime() - (self.BuryTime or CurTime())
 
 		if elapsed >= 5.0 then
 			self.Buried = false
-			self:SetNWBool("Buried", false)
+			self:SetBuried(false)
 			self:EmitSound("pikmin/burrowpull.wav", 80, 100)
 			
 			if IsValid(self.Phys) then
@@ -472,8 +485,8 @@ function ENT:Think()
 			if IsValid(prevOlimar) and prevOlimar:Alive() then
 				self.Olimar = prevOlimar
 				self.Dismissed = false
-				self:SetNWEntity("Olimar", prevOlimar)
-				if IsValid(self.PikMdl) then self.PikMdl:SetNWBool("Dismissed", false) end
+				self:SetOlimar(prevOlimar)
+				if IsValid(self.PikMdl) then self.PikMdl:SetDismissed(false) end
 			else
 				self:Disband()
 			end
@@ -496,8 +509,7 @@ function ENT:Think()
 			self.ShakeOffOlimar   = nil
 			self.ShakeGetUpAnim   = nil
 			if IsValid(self.PikMdl) then
-				self.PikMdl.PlaybackRate = 1.0
-				self.PikMdl:SetPlaybackRate(1.0)
+				self.PikMdl:SetRate(1.0)
 			end
 			-- Re-enable physics so the Pikmin can move again
 			if IsValid(self.Phys) then
@@ -516,8 +528,8 @@ function ENT:Think()
 				and self:GetPos():Distance(prevOlimar:GetPos()) < 800 then
 				self.Olimar = prevOlimar
 				self.Dismissed = false
-				self:SetNWEntity("Olimar", prevOlimar)
-				if IsValid(self.PikMdl) then self.PikMdl:SetNWBool("Dismissed", false) end
+				self:SetOlimar(prevOlimar)
+				if IsValid(self.PikMdl) then self.PikMdl:SetDismissed(false) end
 			else
 				self:Disband()
 			end
@@ -817,7 +829,7 @@ function ENT:Think()
 		if not self.GasTick then
 			self.GasTick = CTime + 5
 			self.GasCryNext = CTime
-			self.PikMdl:SetNWBool("Poison",true)
+			self.PikMdl:SetPoison(true)
 		end
 		if CTime >= self.GasTick then
 			self:Die()
@@ -828,7 +840,7 @@ function ENT:Think()
 		end
 		targetPos = pos + Vector(math.Rand(-500,500), math.Rand(-500,500), 0)
 	else
-		if self.GasTick then self.GasTick = nil self.PikMdl:SetNWBool("Poison",false) end
+		if self.GasTick then self.GasTick = nil self.PikMdl:SetPoison(false) end
 	end
 	
 	if OnFire then
@@ -933,8 +945,7 @@ function ENT:Think()
 			self.IdleAnimCurrent = nil
 			self.IdleAnimIsBackward = nil
 			if IsValid(self.PikMdl) then
-				self.PikMdl.PlaybackRate = 1.0
-				self.PikMdl:SetPlaybackRate(1.0)
+				self.PikMdl:SetRate(1.0)
 			end
 		end
 	end
@@ -1034,39 +1045,33 @@ function ENT:Think()
 	end
 
 	if self.IdleAnimCurrent and self.IdleAnimState then
-		self.PikMdl.CurAnim = self.IdleAnimCurrent
+		self.PikMdl:SetAnim(self.IdleAnimCurrent)
 
 		if self.IdleAnimState == "sitting_hold" then
-			self.PikMdl.PlaybackRate = 0
-			self.PikMdl:SetPlaybackRate(0)
+			self.PikMdl:SetRate(0)
 			local freezeCycle = (self.Color == 4 or self.Color == 8 or self.Color == 5) and 0.5 or 0.4
 			self.PikMdl:SetCycle(freezeCycle)
 		else
 			-- Set playback rate to negative for backward phase
 			local rate = self.IdleAnimIsBackward and -0.85 or 0.85
-			self.PikMdl.PlaybackRate = rate
-			self.PikMdl:SetPlaybackRate(rate)
+			self.PikMdl:SetRate(rate)
 		end
 	else
-		self.PikMdl.CurAnim = baseAnim
+		self.PikMdl:SetAnim(baseAnim)
 		if IsValid(self.PikMdl) then
 			if baseAnim == "groundpound" then
 				local cycle = self.PikMdl:GetCycle()
 				if cycle >= 0.95 then
-					self.PikMdl.PlaybackRate = 0
-					self.PikMdl:SetPlaybackRate(0)
+					self.PikMdl:SetRate(0)
 					self.PikMdl:SetCycle(0.99)
 				else
-					self.PikMdl.PlaybackRate = 1.0
-					self.PikMdl:SetPlaybackRate(1.0)
+					self.PikMdl:SetRate(1.0)
 				end
 			elseif self.ShakingOff then
-				self.PikMdl.PlaybackRate = 0
-				self.PikMdl:SetPlaybackRate(0)
+				self.PikMdl:SetRate(0)
 				self.PikMdl:SetCycle(0)
 			else
-				self.PikMdl.PlaybackRate = 1.0
-				self.PikMdl:SetPlaybackRate(1.0) -- Reset to default rate
+				self.PikMdl:SetRate(1.0) -- reset playback rate
 			end
 		end
 	end
@@ -1308,7 +1313,21 @@ function ENT:Think()
 	end
 
 	self:UpdateShadowAngle()
-	self:NextThink(CurTime() + 0.03)
+
+	-- slow down ticks for idle pikmin far from players, keep normal rate during idle anims
+	local rate = 0.03
+	if self.PhysIdle and not self.IdleAnimState and cv_lod:GetBool() then
+		local distSqr = PikminNearestPlayerDistSqr(pos)
+		if not distSqr or distSqr > LOD_FAR_SQR then
+			rate = 0.5
+		elseif distSqr > LOD_MID_SQR then
+			rate = 0.2
+		else
+			rate = 0.06
+		end
+	end
+
+	self:NextThink(CurTime() + rate)
 	return true
 end
 
@@ -1403,7 +1422,7 @@ function ENT:Die()
 	(self.BurnTick or self.Poison) and "pikmin/pikmin_die3.wav" or
 	self.Drowning and "pikmin/pikmin_die2.wav" or "pikmin/pikmin_die.wav")
 	
-	local isCrushed = self:GetNWBool("Crushed")
+	local isCrushed = self:GetCrushed()
 	if self.Shock or isCrushed then
 		if self.Shock then
 			if IsValid(self.PikMdl) then self.PikMdl:Remove() end
@@ -1453,6 +1472,7 @@ end
 
 function ENT:OnTakeDamage(DMGInfo)
 	if self.Dead then return end
+	self:Rouse()
 	local dmg,dmgType = DMGInfo:GetDamage(),DMGInfo:GetDamageType()
 	
 	if DMGInfo:IsDamageType(DMG_BURN) then if not (self.Color == 1 or self.Color == 6 or self.Color == 9) then self:Ignite(1000,0) end return end
@@ -1593,7 +1613,7 @@ function ENT:DoGroundPoundSlam(impactPos)
 	-- trigger procedural squash-and-stretch 
 	local mdl = self.PikMdl
 	if IsValid(mdl) then
-		mdl:SetNWFloat("GroundPoundImpactTime", CurTime())
+		mdl:SetGroundPoundImpactTime(CurTime())
 	end
 end
 
@@ -1635,19 +1655,17 @@ function ENT:ShakeOff()
 	self.ShakeOffStunDur  = math.Rand(1.9, 3.0)
 
 	if IsValid(self.PikMdl) then
-		self.PikMdl.LastAnim     = nil   -- force ResetSequence on next Think
-		self.PikMdl.Cycle        = 0     -- applied on next ResetSequence
-		self.PikMdl.CurAnim      = getupAnim
-		self.PikMdl.PlaybackRate = 0
-		self.PikMdl:SetPlaybackRate(0)
+		self.PikMdl.Cycle = 0 -- start at frame 0 for refreshanim
+		self.PikMdl:RefreshAnim(getupAnim)
+		self.PikMdl:SetRate(0)
 	end
 end
 
 --// squish/crush Pikmin when a prop or physics object falls on them
 function ENT:Squish(prop)
-	if self.Dead or self:GetNWBool("Crushed") then return end
+	if self.Dead or self:GetCrushed() then return end
 	
-	self:SetNWBool("Crushed", true)
+	self:SetCrushed(true)
 	self:EmitSound("pikmin/crush.wav", 80, 100)
 
 	self.Squished = true
@@ -1670,11 +1688,11 @@ end
 
 --// bury Rock Pikmin into the ground
 function ENT:Bury()
-	if self.Dead or self:GetNWBool("Buried") then return end
+	if self.Dead or self:GetBuried() then return end
 	
-	self:SetNWBool("Buried", true)
+	self:SetBuried(true)
 	-- Let the client interpolate sink depth from the start time
-	self:SetNWFloat("BuryStart", CurTime())
+	self:SetBuryStart(CurTime())
 	self:EmitSound("pikmin/burrow.wav", 80, 100)
 
 	-- disable movement and physics while buried
@@ -1687,8 +1705,8 @@ function ENT:Bury()
 	-- make them impervious to control
 	self.BuryOlimar = self.Olimar
 	self.Olimar = nil
-	self:SetNWEntity("Olimar", nil)
-	if IsValid(self.PikMdl) then self.PikMdl:SetNWBool("Dismissed", true) end
+	self:SetOlimar(NULL)
+	if IsValid(self.PikMdl) then self.PikMdl:SetDismissed(true) end
 	
 	if IsValid(self.Phys) then
 		self.Phys:SetVelocity(Vector(0,0,0))
@@ -1792,7 +1810,7 @@ local ValidEnemyList = {
 function ENT:PhysicsCollide(data,phys)
 	-- prop crush/bury logic
 	local hitEnt = data.HitEntity
-	if cv_crushing:GetBool() and IsValid(hitEnt) and not self:GetNWBool("Crushed") and not self:GetNWBool("Buried") then
+	if cv_crushing:GetBool() and IsValid(hitEnt) and not self:GetCrushed() and not self:GetBuried() then
 		local class = hitEnt:GetClass()
 		if (class == "prop_physics" or class == "prop_physics_multiplayer") and not hitEnt:IsPlayer() and not hitEnt:IsNPC() then
 			-- Prop must be falling/moving downwards and be physically above the Pikmin
@@ -1920,10 +1938,11 @@ function ENT:PostEntityPaste(ply,ent,created)
 		self.Color = pikinfo.Color
 		self.Level = pikinfo.Level
 		self:SetModel(ColorCollideTable[self.Color])
-		self.PikMdl:SetNWInt("Color",self.Color)
-		self.PikMdl:SetNWInt("Level",math.min(2,self.Level))
+		self.PikMdl:SetPikColor(self.Color)
+		self.PikMdl:SetPikLevel(math.min(2,self.Level))
 		self.PikMdl:SetModel(ColorModelTable[(self.Color-1)*3+1+self.Level])
 		self.PikMdl.Cycle = pikinfo.Cycle
+		self.PikMdl:RefreshAnim() -- apply pasted cycle
 		self.BaseMoveForce = GetConVar("pik_speed" .. self.Color):GetFloat()
 		self.MoveForce = self.BaseMoveForce + self.Level*(self.Color == 5 and 320 or (self.Color == 4 or self.Color == 8) and 150 or 250)
 		self.ZForceVector = (self.Color == 4 or self.Color == 8) and Vector(0,0,425) or self.Color == 7 and Vector(0,0,0) or Vector(0,0,325)
@@ -1945,7 +1964,7 @@ function ENT:PostEntityPaste(ply,ent,created)
 			if IsValid(ply) then
 				self.Dismissed = false
 				self.Olimar = ply
-				self.PikMdl:SetNWBool("Dismissed",false)
+				self.PikMdl:SetDismissed(false)
 			end
 		end
 		

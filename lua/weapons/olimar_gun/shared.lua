@@ -24,7 +24,7 @@ local function HoldPikmin(ply, piki)
 	piki:Fire("SetParentAttachment", "anim_attachment_RH")
 	piki:SetLocalPos(Vector(0, 0, -2))
 	piki:SetLocalAngles(Angle(0, 90, 0))
-	piki.PikMdl.CurAnim = "drowning"
+	piki.PikMdl:SetAnim("drowning")
 
 	local phys = piki:GetPhysicsObject()
 	if IsValid(phys) then
@@ -345,7 +345,7 @@ function SWEP:Think()
 				if not IsValid(v) then continue end
 				local dist = util.DistanceToLine(self.Owner:GetShootPos(), tr.HitPos, v:GetPos())
 				if dist <= whistleRange and self.Owner:GetForward():Dot((self.Owner:GetPos()-v:GetPos()):GetNormalized()) < 0 then
-					if v:GetNWBool("Buried") then continue end
+					if v:GetBuried() then continue end
 					if v.Olimar == self.Owner then
 						if v.AttackTarget and not v.Drinking then
 							v:Drop()
@@ -446,7 +446,7 @@ local function PikSWepKeyPress(ply, key)
 				for _, v in ipairs(newColorPiki) do
 					if not v.Called then
 						v.Called = true
-						v.PikMdl.CurAnim = "join"
+						v.PikMdl:SetAnim("join")
 						timer.Simple(0.325, function() if IsValid(v) then v.Called = false end end)
 					end
 				end
@@ -816,7 +816,7 @@ function SWEP:DrawHUD()
 		local v = PikminModelList[k]
 		if not IsValid(v) then continue end
 		local parent = v:GetParent()
-		if not IsValid(parent) or parent:GetNWEntity("Olimar") ~= self.Owner then continue end
+		if not IsValid(parent) or not parent.GetOlimar or parent:GetOlimar() ~= self.Owner then continue end
 		local seq = v:GetSequence()
 		if seq > 2 and v:GetSequenceName(seq) ~= "swimming" then continue end
 		ourEnts = ourEnts+1
@@ -827,7 +827,7 @@ function SWEP:DrawHUD()
 			continue
 		end
 		-- Prioritize showing the selected Pikmin color on the HUD
-		local vColor = v:GetNWInt("Color", 1)
+		local vColor = v:GetPikColor()
 		if selectedColor > 0 and vColor == selectedColor then
 			if dist <= selectedDist then
 				selectedDist = dist
@@ -887,7 +887,7 @@ if CLIENT then
 		local pikiColor = 1
 		for _, child in ipairs(heldpiki:GetChildren()) do
 			if child:GetClass() == "pikmin_model" then
-				pikiColor = child:GetNWInt("Color", 1)
+				pikiColor = child:GetPikColor()
 				break
 			end
 		end
