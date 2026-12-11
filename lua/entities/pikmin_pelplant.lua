@@ -136,7 +136,6 @@ if CLIENT then
 		self:AddCallback("BuildBonePositions", function(ent)
 			ent:ApplyBoneScales()
 		end)
-		self:SetRenderBounds(Vector(-300, -300, -20), Vector(300, 300, 600))
 	end
 
 	function ENT:RemovePelletModel()
@@ -145,14 +144,15 @@ if CLIENT then
 		self.PelletCSModel = nil
 	end
 
-	-- draw the pellet sitting in the flower head
-	function ENT:DrawPellet()
+	-- Position the pellet for both drawing and measuring its bounds.
+	function ENT:PreparePelletModel()
 		if not self:GetNWBool("PelAttached") or not self.HeadPos then
 			if self.PelletCS then self:RemovePelletModel() end
 			return
 		end
 
-		local path = PELLET_MODEL[self:GetNWInt("PelSize", 1)] or PELLET_MODEL[1]
+		local size = self:GetNWInt("PelSize", 1)
+		local path = PELLET_MODEL[size] or PELLET_MODEL[1]
 		if not IsValid(self.PelletCS) or self.PelletCSModel ~= path then
 			self:RemovePelletModel()
 			local cs = ClientsideModel(path, RENDERGROUP_OPAQUE)
@@ -165,20 +165,79 @@ if CLIENT then
 		local cs = self.PelletCS
 		local fwd = self.HeadFwd
 		cs:SetPos(self.HeadPos + fwd * (PELLET_OFFSET * (self.HeadScale or 1)))
-		-- orient +Z (number face) along the stem axis with model -Y pointing up
+		-- Face the pellet's +Z out of the flower.
 		local axis = fwd
 		local top = Vector(0, 0, 1)
 		if math.abs(axis.z) > 0.97 then top = self:GetForward() end   -- looking straight down the stem
 		top = top - axis * top:Dot(axis)
 		top:Normalize()
-		cs:SetAngles((top * -1):Cross(axis):AngleEx(axis))
+		-- In the idle pose the numeral's top is +X on 1, 5 and 20, and -Y on 10.
+		local forward = size == 10 and axis:Cross(top) or top
+		cs:SetAngles(forward:AngleEx(axis))
 		cs:SetSkin(PELLET_SKIN[self:GetNWInt("PelColor", PEL_RED)] or 0)
-		cs:DrawModel()
+		return cs
+	end
+
+	-- Project a bone-local box onto the plant's axes, preserving animated bone scale.
+	local function IncludeBox(mins, maxs, transform, boxMin, boxMax)
+		local center = transform * ((boxMax + boxMin) * 0.5)
+		local half = (boxMax - boxMin) * 0.5
+		for i = 1, 3 do
+			local extent = math.abs(transform:GetField(i, 1)) * half.x
+				+ math.abs(transform:GetField(i, 2)) * half.y
+				+ math.abs(transform:GetField(i, 3)) * half.z
+			mins[i] = math.min(mins[i], center[i] - extent)
+			maxs[i] = math.max(maxs[i], center[i] + extent)
+		end
+	end
+
+	function ENT:Think()
+		-- A plant can grow into view even when its previous bounds are off screen.
+		self:SetNextClientThink(CurTime() + 1 / 30)
+		if self:IsDormant() then return true end
+		local sequence, cycle = self:GetSequence(), self:GetCycle()
+		local attached, size = self:GetNWBool("PelAttached"), self:GetNWInt("PelSize", 1)
+		if self.BoundsSequence == sequence and self.BoundsCycle == cycle
+			and self.BoundsAttached == attached and self.BoundsSize == size then return true end
+
+		self:SetupBones()
+		local toLocal = self:GetWorldTransformMatrix():GetInverseTR()
+		local mins, maxs = Vector(), Vector()
+		local count = self:GetHitBoxCount(0) or 0
+		if count == 0 then return true end
+		for i = 0, count - 1 do
+			local matrix = self:GetBoneMatrix(self:GetHitBoxBone(i, 0))
+			if not matrix then return true end
+			-- A zero-scaled flower or bud is hidden, regardless of its bone position.
+			if not matrix:GetScale():IsZero() then
+				IncludeBox(mins, maxs, toLocal * matrix, self:GetHitBoxBounds(i, 0))
+			end
+		end
+		local pellet = self:PreparePelletModel()
+		if attached and not IsValid(pellet) then return true end
+		if IsValid(pellet) then
+			IncludeBox(mins, maxs, toLocal * pellet:GetWorldTransformMatrix(), pellet:GetModelBounds())
+		end
+
+		-- Round outward so tiny idle sway doesn't continually rebuild the shadow.
+		for i = 1, 3 do
+			mins[i] = math.floor(mins[i] / 4) * 4 - 2
+			maxs[i] = math.ceil(maxs[i] / 4) * 4 + 2
+		end
+		if mins ~= self.BoundsMin or maxs ~= self.BoundsMax then
+			self:SetRenderBounds(mins, maxs)
+			self:MarkShadowAsDirty()
+			self.BoundsMin, self.BoundsMax = mins, maxs
+		end
+		self.BoundsSequence, self.BoundsCycle = sequence, cycle
+		self.BoundsAttached, self.BoundsSize = attached, size
+		return true
 	end
 
 	function ENT:Draw()
 		self:DrawModel()
-		self:DrawPellet()
+		local pellet = self:PreparePelletModel()
+		if IsValid(pellet) then pellet:DrawModel() end
 	end
 
 	function ENT:OnRemove()
