@@ -742,3 +742,401 @@ hook.Add("PreDrawEffects", "PikminAlwaysShowCarry", function()
 		end
 	end
 end)
+
+local cv_bossmusic = CreateClientConVar("pik_bossmusic", "1", true, false, "Play the Pikmin 2 boss theme near Pikmin bosses.")
+local cv_bossmusic_volume = CreateClientConVar("pik_bossmusic_volume", "0.6", true, false, "Volume of the Pikmin 2 boss theme.", 0, 1)
+local cv_bossmusic_debug = CreateClientConVar("pik_bossmusic_debug", "0", false, false, "Print boss theme section changes to the console.")
+
+-- Pikmin 2 boss theme: section switches wait for the next beat, and "pre" parts
+-- chain straight into their loop when they finish.
+local BOSS_MUSIC_DIR = "sound/pikmin/music/"
+local BOSS_BEAT = 60 / 156
+local BOSS_PARTS = {
+	intro       = { file = "boss_intro",       len = 8.47,     layers = true, next = "main_loop" },
+	main_pre    = { file = "boss_main_pre",    len = 1.93,     layers = true, next = "main_loop" },
+	main_loop   = { file = "boss_main_loop",   len = 46.15249, layers = true, loop = true },
+	prep_pre    = { file = "boss_prep_pre",    len = 5.00748,  layers = true, next = "prep_loop" },
+	prep_loop   = { file = "boss_prep_loop",   len = 3.84501,  layers = true, loop = true },
+	attack_pre  = { file = "boss_attack_pre",  len = 7.7,      next = "attack_loop" },
+	attack_loop = { file = "boss_attack_loop", len = 7.69249,  loop = true },
+	-- one-bar stings that jump into the second half of the main loop
+	hit_attack  = { file = "boss_hit_attack",  len = 3.85249,  layers = true, next = "main_loop", nextOffset = 46.15249 * 9600 / 14400 },
+	hit_attack2 = { file = "boss_hit_attack2", len = 3.85249,  layers = true, next = "main_loop", nextOffset = 46.15249 * 9600 / 14400 },
+	hit_attack3 = { file = "boss_hit_attack3", len = 3.85249,  layers = true, next = "main_loop", nextOffset = 46.15249 * 9600 / 14400 },
+	hit_attack4 = { file = "boss_hit_attack4", len = 3.85249,  layers = true, next = "main_loop", nextOffset = 46.15249 * 9600 / 14400 },
+	hit_flick   = { file = "boss_hit_flick",   len = 3.85249,  layers = true, next = "main_loop", nextOffset = 46.15249 * 9600 / 14400 },
+	defeated    = { file = "boss_defeated",    len = 6.85442 },
+}
+local BOSS_SECTION_OF = {
+	intro = "main", main_pre = "main", main_loop = "main",
+	prep_pre = "prep", prep_loop = "prep",
+	attack_pre = "attack", attack_loop = "attack",
+	hit_attack = "main", hit_attack2 = "main", hit_attack3 = "main", hit_attack4 = "main", hit_flick = "main",
+	defeated = "defeated",
+}
+local BOSS_SECTION_START = { intro = "intro", main = "main_pre", prep = "prep_pre", attack = "attack_pre", defeated = "defeated" }
+
+-- distance falloff and fade timings
+local BOSS_MAX_DIST = 1700
+local BOSS_FADE_DIST = 1020
+local BOSS_DIRECT_DIST = 510
+local BOSS_MASTER_FADE_TIME = 40 / 60
+local BOSS_LAYER_FADE_TIME = 100 / 60 -- pikmin-attack and close-up layers
+local BOSS_SWITCH_FADE_TIME = 0.25
+local BOSS_STOP_FADE_TIME = 2.0
+
+local bossChannels = {}     -- file -> IGModAudioChannel
+local bossChannelState = {} -- file -> "loading" | "ready" | "failed"
+local bossCurrent = nil     -- playing part instance
+local bossFading = {}       -- part instances fading out
+local bossMaster = 0
+local bossLayerPikmin = 0
+local bossLayerExcite = 0
+local bossTarget = { section = nil, master = 0, pikmin = 0, excite = 0 }
+local bossPendingSection = nil
+local bossPendingBeat = nil
+local bossIntroUsed = {}    -- boss -> true once its intro has started (or been skipped)
+local bossJumpSeen = {}     -- boss -> last PikminBossMusicJump id handled
+local bossPendingJump = nil -- sting part waiting for the next beat
+-- attack stings cycle through the 4 mixes; flick sting waits until after the intro and an attack mix
+local BOSS_ATTACK_MIXES = { "hit_attack2", "hit_attack3", "hit_attack4", "hit_attack" }
+local bossAttackMix = 0
+local bossAppearTime = {}   -- boss -> RealTime its theme started
+local bossHasReset = {}     -- boss -> true once an attack mix has played
+local bossAvoidJumpUntil = 0
+local bossDefeatHandled = {}
+local bossDefeatUntil = 0
+local nextBossScan = 0
+
+local function BossLoadChannel(file)
+	local state = bossChannelState[file]
+	if state == "ready" then
+		local chan = bossChannels[file]
+		if IsValid(chan) then return chan end
+		bossChannelState[file] = nil
+	elseif state then
+		return nil
+	end
+
+	bossChannelState[file] = "loading"
+	sound.PlayFile(BOSS_MUSIC_DIR .. file .. ".ogg", "noplay", function(chan)
+		if IsValid(chan) then
+			chan:SetVolume(0)
+			bossChannels[file] = chan
+			bossChannelState[file] = "ready"
+		else
+			bossChannelState[file] = "failed"
+		end
+	end)
+	return nil
+end
+
+local function BossPreloadAll()
+	for _, part in pairs(BOSS_PARTS) do
+		BossLoadChannel(part.file)
+		if part.layers then
+			BossLoadChannel(part.file .. "_pikmin")
+			BossLoadChannel(part.file .. "_excite")
+		end
+	end
+end
+
+local function BossInstanceChannels(inst)
+	return inst.base, inst.pikmin, inst.excite
+end
+
+local function BossPauseInstance(inst)
+	for _, chan in ipairs({ inst.base, inst.pikmin, inst.excite }) do
+		if IsValid(chan) then
+			chan:SetVolume(0)
+			chan:Pause()
+		end
+	end
+	inst.dead = true
+end
+
+local function BossReleaseConflicts(file)
+	if bossCurrent and bossCurrent.part.file == file then
+		BossPauseInstance(bossCurrent)
+		bossCurrent = nil
+	end
+	for i = #bossFading, 1, -1 do
+		local inst = bossFading[i]
+		if inst.part.file == file then
+			BossPauseInstance(inst)
+			table.remove(bossFading, i)
+		end
+	end
+end
+
+local function BossPartReady(name)
+	local part = BOSS_PARTS[name]
+	if not BossLoadChannel(part.file) then return false end
+	if part.layers then
+		if not BossLoadChannel(part.file .. "_pikmin") then return false end
+		if not BossLoadChannel(part.file .. "_excite") then return false end
+	end
+	return true
+end
+
+local function BossStartPart(name, offset)
+	local part = BOSS_PARTS[name]
+	if not BossPartReady(name) then return nil end
+	BossReleaseConflicts(part.file)
+
+	local inst = { name = name, part = part, fade = 1, fadeSpeed = 0 }
+	inst.base = bossChannels[part.file]
+	if part.layers then
+		inst.pikmin = bossChannels[part.file .. "_pikmin"]
+		inst.excite = bossChannels[part.file .. "_excite"]
+	end
+	for _, chan in ipairs({ inst.base, inst.pikmin, inst.excite }) do
+		chan:EnableLooping(part.loop == true)
+		chan:SetVolume(0)
+		chan:SetTime(offset or 0)
+		chan:Play()
+	end
+	if cv_bossmusic_debug:GetBool() then
+		print(string.format("[PikminBossMusic] %.2f start %s at %.3f", CurTime(), name, offset or 0))
+	end
+	return inst
+end
+
+local function BossFadeOut(inst, seconds)
+	if not inst or inst.dead then return end
+	inst.fadeSpeed = -1 / math.max(seconds, 0.01)
+	bossFading[#bossFading + 1] = inst
+end
+
+local function BossStopAll()
+	if cv_bossmusic_debug:GetBool() and bossCurrent then
+		print(string.format("[PikminBossMusic] %.2f stop", CurTime()))
+	end
+	if bossCurrent then BossPauseInstance(bossCurrent) end
+	for _, inst in ipairs(bossFading) do BossPauseInstance(inst) end
+	bossCurrent = nil
+	bossFading = {}
+	bossPendingSection = nil
+	bossPendingBeat = nil
+	bossPendingJump = nil
+	bossMaster = 0
+end
+
+local function BossApplyVolume(inst)
+	local vol = bossMaster * inst.fade
+	if IsValid(inst.base) then inst.base:SetVolume(vol) end
+	if IsValid(inst.pikmin) then inst.pikmin:SetVolume(vol * bossLayerPikmin) end
+	if IsValid(inst.excite) then inst.excite:SetVolume(vol * bossLayerExcite) end
+end
+
+local function BossBeatIndex(inst)
+	if not inst or not IsValid(inst.base) then return 0 end
+	return math.floor(inst.base:GetTime() / BOSS_BEAT)
+end
+
+-- follow the nearest active (or just defeated) boss
+local function BossScan()
+	local ply = LocalPlayer()
+	if not IsValid(ply) then return end
+	local eye = ply:EyePos()
+
+	local best, bestDist, bestState = nil, math.huge, nil
+	local defeated = nil
+	for _, ent in ents.Iterator() do
+		if ent.PikminBoss and IsValid(ent) then
+			BossPreloadAll()
+			local dist = eye:Distance(ent:GetPos())
+			if ent:GetNWBool("PikminBossActive", false) then
+				local state = ent:GetNWString("PikminBossMusicState", "")
+				if state == "" then
+					bossIntroUsed[ent] = nil
+				elseif dist < bestDist then
+					best, bestDist, bestState = ent, dist, state
+				end
+			elseif ent:GetNWBool("PikminBossDefeated", false) and not bossDefeatHandled[ent] then
+				bossDefeatHandled[ent] = true
+				if dist < BOSS_MAX_DIST then
+					defeated = ent
+				end
+			end
+		end
+	end
+
+	if defeated and (bossCurrent or best) then
+		bossDefeatUntil = CurTime() + BOSS_PARTS.defeated.len + 0.5
+		bossTarget.section = "defeated"
+		bossTarget.master = 1
+		bossTarget.pikmin = 0
+		bossTarget.excite = 0
+		return
+	end
+	if CurTime() < bossDefeatUntil then return end
+
+	if not best then
+		bossTarget.section = nil
+		bossTarget.master = 0
+		return
+	end
+
+	local master
+	if bestDist < BOSS_FADE_DIST then
+		master = 1
+	elseif bestDist < BOSS_MAX_DIST then
+		master = 1 - (bestDist - BOSS_FADE_DIST) / (BOSS_MAX_DIST - BOSS_FADE_DIST)
+	else
+		master = 0
+	end
+
+	local section = bestState
+	if section == "intro" then
+		-- only play the intro when the boss first wakes up in range
+		if bossIntroUsed[best] or master <= 0 then
+			bossIntroUsed[best] = true
+			section = "main"
+		end
+	end
+
+	bossTarget.section = section
+	bossTarget.master = master
+	bossTarget.boss = best
+	-- one-shot stings triggered when the boss bumps PikminBossMusicJump
+	local jumpId = best:GetNWInt("PikminBossMusicJump", 0)
+	if bossJumpSeen[best] == nil then
+		bossJumpSeen[best] = jumpId
+		bossAppearTime[best] = RealTime()
+	elseif bossJumpSeen[best] ~= jumpId then
+		bossJumpSeen[best] = jumpId
+		local to = best:GetNWString("PikminBossMusicJumpTo", "attack")
+		local part, avoid
+		if to == "attack" then
+			bossAttackMix = bossAttackMix % #BOSS_ATTACK_MIXES + 1
+			part, avoid = BOSS_ATTACK_MIXES[bossAttackMix], 50 / 60
+			bossHasReset[best] = true
+		elseif to == "flick" and bossHasReset[best] and RealTime() - (bossAppearTime[best] or 0) >= 400 / 60 then
+			part, avoid = "hit_flick", 90 / 60
+		end
+		if part and RealTime() >= bossAvoidJumpUntil and bossCurrent
+			and BOSS_SECTION_OF[bossCurrent.name] == "main" and master > 0 then
+			bossPendingJump = part
+			bossPendingBeat = BossBeatIndex(bossCurrent)
+			bossAvoidJumpUntil = RealTime() + avoid
+		end
+	end
+	bossTarget.pikmin = best:GetNWInt("PikminBossStuck", 0) > 0 and 1 or 0
+	bossTarget.excite = bestDist < BOSS_DIRECT_DIST and 1 or 0
+end
+
+local function Approach(cur, target, speed, dt)
+	if cur < target then return math.min(target, cur + speed * dt) end
+	return math.max(target, cur - speed * dt)
+end
+
+hook.Add("Think", "PikminBossMusicThink", function()
+	if not cv_bossmusic:GetBool() then
+		if bossCurrent or #bossFading > 0 then BossStopAll() end
+		return
+	end
+
+	local now = CurTime()
+	if now >= nextBossScan then
+		nextBossScan = now + 0.2
+		BossScan()
+	end
+
+	local dt = RealFrameTime()
+	local wantSection = bossTarget.section
+	local volume = cv_bossmusic_volume:GetFloat()
+
+	-- fade out when nothing is playing or the boss is out of range
+	local masterTarget = wantSection and bossTarget.master * volume or 0
+	local masterFade = wantSection and BOSS_MASTER_FADE_TIME or BOSS_STOP_FADE_TIME
+	bossMaster = Approach(bossMaster, masterTarget, math.max(volume, 0.01) / masterFade, dt)
+	bossLayerPikmin = Approach(bossLayerPikmin, bossTarget.pikmin or 0, 1 / BOSS_LAYER_FADE_TIME, dt)
+	bossLayerExcite = Approach(bossLayerExcite, bossTarget.excite or 0, 1 / BOSS_LAYER_FADE_TIME, dt)
+
+	if bossCurrent and masterTarget <= 0 and bossMaster <= 0 then
+		BossStopAll()
+		if bossTarget.boss then bossIntroUsed[bossTarget.boss] = true end
+	end
+
+	-- chain "pre" parts into their loops and finish one-shot tracks
+	if bossCurrent and IsValid(bossCurrent.base) then
+		local part = bossCurrent.part
+		local t = bossCurrent.base:GetTime()
+		if part.next and t >= part.len then
+			local nextInst = BossStartPart(part.next, (part.nextOffset or 0) + t - part.len)
+			if nextInst then
+				BossFadeOut(bossCurrent, 0.08)
+				bossCurrent = nextInst
+				if bossPendingSection then bossPendingBeat = -1 end
+			end
+		elseif not part.next and not part.loop and (t >= part.len or bossCurrent.base:GetState() == GMOD_CHANNEL_STOPPED) then
+			-- clear the request after a one-shot finishes so it doesn't replay
+			if bossTarget.section == BOSS_SECTION_OF[bossCurrent.name] then
+				bossTarget.section = nil
+				bossTarget.master = 0
+				wantSection = nil
+			end
+			BossPauseInstance(bossCurrent)
+			bossCurrent = nil
+		end
+	end
+
+	-- play pending sting on the next beat
+	if bossPendingJump then
+		if not bossCurrent or BOSS_SECTION_OF[bossCurrent.name] ~= "main" or not wantSection then
+			bossPendingJump = nil
+		elseif BossBeatIndex(bossCurrent) > (bossPendingBeat or -1) then
+			local inst = BossStartPart(bossPendingJump, 0)
+			if inst then
+				BossFadeOut(bossCurrent, 0.08)
+				bossCurrent = inst
+				bossPendingJump = nil
+				bossPendingBeat = nil
+			end
+		end
+	end
+
+	-- start or switch sections on the next beat
+	if wantSection and masterTarget > 0 then
+		local curSection = bossCurrent and BOSS_SECTION_OF[bossCurrent.name]
+		local wanted = wantSection == "intro" and "main" or wantSection
+		if not bossCurrent then
+			local inst = BossStartPart(BOSS_SECTION_START[wantSection], 0)
+			if inst then
+				bossCurrent = inst
+				bossPendingSection = nil
+				if wantSection == "intro" and bossTarget.boss then bossIntroUsed[bossTarget.boss] = true end
+			end
+		elseif curSection ~= wanted then
+			if bossPendingSection ~= wanted then
+				bossPendingSection = wanted
+				bossPendingBeat = BossBeatIndex(bossCurrent)
+			end
+			if bossPendingBeat == -1 or BossBeatIndex(bossCurrent) > bossPendingBeat then
+				local inst = BossStartPart(BOSS_SECTION_START[wanted], 0)
+				if inst then
+					BossFadeOut(bossCurrent, BOSS_SWITCH_FADE_TIME)
+					bossCurrent = inst
+					bossPendingSection = nil
+				end
+			end
+		else
+			bossPendingSection = nil
+		end
+	end
+
+	if bossCurrent then BossApplyVolume(bossCurrent) end
+	for i = #bossFading, 1, -1 do
+		local inst = bossFading[i]
+		inst.fade = inst.fade + inst.fadeSpeed * dt
+		if inst.fade <= 0 or inst.dead then
+			BossPauseInstance(inst)
+			table.remove(bossFading, i)
+		else
+			BossApplyVolume(inst)
+		end
+	end
+end)
+
+hook.Add("ShutDown", "PikminBossMusicCleanup", BossStopAll)
