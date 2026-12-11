@@ -245,6 +245,89 @@ function ENT:SetLevel(lvl)
 	self.MoveForce = self.BaseMoveForce + self.Level*(self.Color == 5 and 320 or (self.Color == 4 or self.Color == 8) and 150 or 250)
 end
 
+-- Ultra-spicy spray buff
+local DOPE_DURATION = 30
+local DOPE_DAMAGE = 25                   -- overrides normal per-type damage while active
+local DOPE_SPEED_FROM_FLOWER = 70 / 50   -- spiced run speed bonus (190 vs 120 leaf / 170 flower)
+local DOPE_ATTACK_INTERVAL = 0.375       -- attack animations run at 2x speed while spiced
+local GROWUP_KEY = 14 / 30               -- frame 14 of 35 triggers the buff
+local GROWUP_REST = (35 - 14) / 30 / 2   -- remaining frames play at 2x speed
+
+function ENT:IsDoped() return self.DopeEnd ~= nil end
+
+-- Only idle/walking squad Pikmin can take a fresh spray; already-spiced ones just refresh their timer.
+function ENT:Spray()
+	if self.Dead then return false end
+	if self.DopeEnd then
+		self.DopeEnd = CurTime() + DOPE_DURATION
+		return false
+	end
+	if self.DopeQueued or self.Dismissed or self.Thrown or self.IsHeldForThrow or self.Carrying or self.Attacking
+		or self.AttackTarget or self.Drinking or self.Drowning or self.BurnTick or self.Poison or self.Called
+		or self.ShakingOff or self.IsGroundPounding or self:IsOnFire() or self:GetBuried() or self:GetCrushed() then
+		return false
+	end
+	self.DopeQueued = true
+	self.DopeAnimStart = CurTime() + math.Rand(0, 0.3)
+	local mdl = self.PikMdl
+	-- stretch arms while powering up (White Pikmin's sequence has a typo: "stretchcharms")
+	self.DopeAnim = "join"
+	if IsValid(mdl) then
+		if mdl:LookupSequence("stretcharms") > 0 then self.DopeAnim = "stretcharms"
+		elseif mdl:LookupSequence("stretchcharms") > 0 then self.DopeAnim = "stretchcharms" end
+	end
+	return true
+end
+
+function ENT:StartDope()
+	self.DopeEnd = CurTime() + DOPE_DURATION
+	self:EmitSound("pikmin/spicy/doping.wav", 65, math.random(97, 103))
+	self:EmitSound("pikmin/spicy/doping_imi.wav", 65, 100)
+	if IsValid(self.PikMdl) then
+		self.PikMdl:SetDoped(true)
+		self.PikMdl:SetDopeRate(2)
+	end
+end
+
+function ENT:EndDope(wornOff)
+	self.DopeEnd = nil
+	if wornOff then self:EmitSound("pikmin/spicy/dope_end.wav", 65, 100) end
+	if IsValid(self.PikMdl) then
+		self.PikMdl:SetDoped(false)
+		self.PikMdl:SetDopeRate(1)
+	end
+end
+
+function ENT:UpdateDope(now)
+	if self.DopeQueued then
+		if self.Thrown or self.IsHeldForThrow or self.Attacking or self.Carrying or self.Drowning or self.Dismissed then
+			-- interrupted before the buff kicks in, so the spray is lost
+			self.DopeQueued, self.DopeKick, self.DopeAnimEnd = nil, nil, nil
+		elseif not self.DopeAnimEnd then
+			if now >= self.DopeAnimStart then
+				self.DopeKick = now + GROWUP_KEY
+				self.DopeAnimEnd = now + GROWUP_KEY + GROWUP_REST
+			end
+		else
+			if self.DopeKick and now >= self.DopeKick then
+				self.DopeKick = nil
+				self:StartDope()
+			end
+			if self.DopeAnimEnd and now >= self.DopeAnimEnd then
+				self.DopeQueued, self.DopeAnimEnd = nil, nil
+			end
+		end
+	end
+	if self.DopeEnd and now >= self.DopeEnd then self:EndDope(true) end
+end
+
+-- running force: spiced Pikmin outrun flowers by 1.4x the flower bonus, whatever their stage
+function ENT:CurrentMoveForce()
+	if not self.DopeEnd then return self.MoveForce end
+	local step = self.Color == 5 and 320 or (self.Color == 4 or self.Color == 8) and 150 or 250
+	return self.BaseMoveForce + step * 2 * DOPE_SPEED_FROM_FLOWER
+end
+
 function ENT:Charge(obj)
 	if self.Carrying or self.Drinking or self.BurnTick or self.Drowning or self.Attacking or self.AttackTarget then return end
 	if obj.PikIgnore then return end
@@ -448,6 +531,7 @@ function ENT:Think()
 	-- Cleared up
 	self.PhysIdle = false
 	if self.Dead then return end
+	if self.DopeQueued or self.DopeEnd then self:UpdateDope(CurTime()) end
 	if self.IsHeldForThrow then
 		if IsValid(self.PikMdl) then
 			self.PikMdl:SetAnim("drowning")
@@ -927,8 +1011,13 @@ function ENT:Think()
 			self:SetPos(quickpos)
 		else
 			if CTime >= self.NextAttack then
-				self.NextAttack = CTime + 0.75
-				local dmg = self.Damage ~= 0 and self.Damage+self.Level*2 or 0
+				local doped = self.DopeEnd ~= nil
+				self.NextAttack = CTime + (doped and DOPE_ATTACK_INTERVAL or 0.75)
+				local dmg = self.Damage ~= 0 and (doped and DOPE_DAMAGE / PikDamageDivider or self.Damage) + self.Level*2 or 0
+				if doped and PikminJPA and PikminJPA.Play then
+					-- spicy hit spark
+					PikminJPA.Play("spicy", { 0x149 }, self:WorldSpaceCenter(), 1)
+				end
 				if self.AttackTarget:Health() - dmg <= 0 then
 					for i = 1, PikminCount do
 						local v = PikminList[i]
@@ -957,7 +1046,7 @@ function ENT:Think()
 	end
 	
 	-- base animation selection
-	local baseAnim = self.Called and "join" or self.Attacking and "attack" or self.Drinking and "nectar" or (self.IsGroundPounding and "groundpound") or (self.ShakingOff and self.ShakeGetUpAnim) or self.Thrown and "thrown" or (OnFire or self.Poison) and "onfire" or self.Drowning and "drowning" or InWater and "swimming" or speed >= 6 and (self.Color == 7 and self.WingedIdle or "running") or (self.Dismissed and (self.Color == 7 and self.WingedIdle or "dismissed") or self.WingedIdle)
+	local baseAnim = self.DopeAnimEnd and self.DopeAnim or self.Called and "join" or self.Attacking and "attack" or self.Drinking and "nectar" or (self.IsGroundPounding and "groundpound") or (self.ShakingOff and self.ShakeGetUpAnim) or self.Thrown and "thrown" or (OnFire or self.Poison) and "onfire" or self.Drowning and "drowning" or InWater and "swimming" or speed >= 6 and (self.Color == 7 and self.WingedIdle or "running") or (self.Dismissed and (self.Color == 7 and self.WingedIdle or "dismissed") or self.WingedIdle)
 
 	-- Idle animation state
 	local isDoingIdleStuff = self.Dismissed and (baseAnim == "dismissed" or baseAnim == "idle" or baseAnim == self.WingedIdle) and speed < 30
@@ -1159,7 +1248,7 @@ function ENT:Think()
 	elseif not isDoingIdleStuff then
 		self.NextIdleAnimCheck = nil
 	end
-	if not self.Called and not self.Drinking and not self.Attacking then
+	if not self.Called and not self.Drinking and not self.Attacking and not self.DopeAnimEnd then
 		if self.Dismissed then
 			minDist = 30
 			if IsValid(self.DisbandLeader) then
@@ -1252,7 +1341,7 @@ function ENT:Think()
 			local dirVec = targetPos - pos
 			local dist = dirVec:Length()
 			
-			local finalSpeed = self.MoveForce
+			local finalSpeed = self:CurrentMoveForce()
 			if self.Dismissed then
 				if not self.IsDisbandLeader and (not self.DisbandGathered or (self.DisbandSpreadTimer and CTime < self.DisbandSpreadTimer)) then
 					finalSpeed = self.BaseMoveForce * 0.6
@@ -1260,7 +1349,7 @@ function ENT:Think()
 					finalSpeed = 400
 				end
 			end
-			if self.Carrying then finalSpeed = self.CarryMass*self.CarryWeight*4 + self.MoveForce end
+			if self.Carrying then finalSpeed = self.CarryMass*self.CarryWeight*4 + self:CurrentMoveForce() end
 			
 			-- Cap White Pikmin speed when far from their mesh position to prevent aimless running
 			local isSwarming = false
@@ -1423,6 +1512,8 @@ end
 function ENT:Die()
 	if self.Dead then return end
 	self.Dead = true
+	if self.DopeEnd then self:EndDope(false) end
+	self.DopeQueued, self.DopeKick, self.DopeAnimEnd = nil, nil, nil
 	if IsValid(self.CarryObject) then
 		local npik = self.CarryObject:GetNWInt("piki",1)-1
 		if npik <= 0 then
@@ -1784,6 +1875,7 @@ function ENT:LatchOn(ent)
 	local dir = (epos - pos):Angle()
 	if ent.Breakable then dir = Angle(0,dir.Y,0) end
 	self.Attacking = true
+	if self.DopeEnd then self:EmitSound("pikmin/spicy/dope_attack.wav", 65, math.random(97, 103)) end
 	self.Victim = ent
 	self:SetAngles(dir)
 	self:SetParent(ent)

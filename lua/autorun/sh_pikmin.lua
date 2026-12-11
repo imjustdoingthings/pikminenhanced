@@ -434,6 +434,7 @@ local PikminAdminRestrictedClasses = {
 	["pikmin"] = true,
 	["pikmin_bud"] = true,
 	["pikmin_nectar"] = true,
+	["pikmin_spicy_nectar"] = true,
 	["pikmin_onion"] = true,
 	["pikmin_onion_master"] = true,
 	["pikmin_onion_p3"] = true,

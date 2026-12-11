@@ -4,6 +4,7 @@ include("shared.lua")
 local VEC_ZERO = Vector(0, 0, 0)
 local VEC_ONE = Vector(1, 1, 1)
 local CRUSH_SCALE = Vector(2.2, 2.2, 0.001)
+local VEC_TINY = Vector(0.001, 0.001, 0.001)
 
 -- max render distance for leaf and poison sprites
 local SPRITE_DIST_SQR = 3000 * 3000
@@ -23,11 +24,46 @@ function ENT:RefreshBones()
 	self.LeafBone = self:LookupBone("piki_leaf")
 	self.BudBone = self:LookupBone("piki_bud")
 	self.FlowerBone = self:LookupBone("piki_flower")
+	self.StemTipBone = self:LookupBone("Piki_attachment")
+end
+
+-- Ultra-spicy spray hides the leaf/bud/flower and puts a red glow at the stem tip.
+function ENT:UpdateDopeFx()
+	local doped = self:GetDoped()
+	if doped and not self.DopeFx and PikminJPA then
+		self.DopeFx = PikminJPA.Create("spicy", 0x15B, self:GetPos())
+	elseif not doped and self.DopeFx then
+		self.DopeFx:Kill()
+		self.DopeFx = nil
+	end
+	if not doped and self.DopeHiddenBone then
+		if self.DopeHiddenModel == self:GetModel() then self:ManipulateBoneScale(self.DopeHiddenBone, VEC_ONE) end
+		self.DopeHiddenBone = nil
+	end
+end
+
+-- called from Draw before DrawModel to shrink the leaf/bud/flower joint
+function ENT:HideHappa()
+	if self.BoneModel ~= self:GetModel() then self:RefreshBones() end
+	local happa = self.LeafBone or self.BudBone or self.FlowerBone
+	if not happa then return end
+	self.DopeHiddenBone, self.DopeHiddenModel = happa, self:GetModel()
+	self:ManipulateBoneScale(happa, VEC_TINY)
+end
+
+-- called from Draw after DrawModel (bones are set up then): move the glow to the stem tip
+function ENT:PlaceDopeFx()
+	local fx = self.DopeFx
+	if not fx then return end
+	local mat = self.StemTipBone and self:GetBoneMatrix(self.StemTipBone)
+	fx.center = mat and mat:GetTranslation() or self:GetPos()
 end
 
 function ENT:Think()
 	local parent = self:GetParent()
 	local pik = IsValid(parent) and parent.GetThrown and parent or nil
+
+	self:UpdateDopeFx()
 
 	-- sparkle trail while thrown
 	if pik and pik:GetThrown() then
@@ -162,7 +198,10 @@ function ENT:Think()
 end
 
 function ENT:Draw()
+	local doped = self.DopeFx ~= nil
+	if doped then self:HideHappa() end
 	self:DrawModel()
+	if doped then self:PlaceDopeFx() end
 
 	local dismissed = self:GetDismissed()
 	local poison = self:GetPoison()
@@ -196,6 +235,7 @@ end
 
 function ENT:OnRemove()
 	PikminModelUnregister(self)
+	if self.DopeFx then self.DopeFx:Kill() self.DopeFx = nil end
 	if self.Emitter and self.Emitter:IsValid() then
 		self.Emitter:Finish()
 	end

@@ -862,6 +862,7 @@ function SWEP:DrawHUD()
 	surface.SetDrawColor(IconColor)
 	local suv = CurPik * 0.0302734375
 	surface.DrawTexturedRectUV(w-68,h-72,64,64,suv,0,suv + 0.0302734375,1)
+	if PikminSpicy then PikminSpicy.DrawHUD(ply, w - 138 - 64 - 8, h - 10) end
 end
 
 ------------General Swep Info---------------
@@ -877,7 +878,8 @@ if CLIENT then
 	language.GetPhrase("olimar_gun.info3").."\n"..
 	language.GetPhrase("olimar_gun.info4").."\n"..
 	language.GetPhrase("olimar_gun.info5").."\n"..
-	language.GetPhrase("olimar_gun.info6")
+	language.GetPhrase("olimar_gun.info6").."\n"..
+	language.GetPhrase("olimar_gun.info9")
 end
 -----------------------------------------------
 

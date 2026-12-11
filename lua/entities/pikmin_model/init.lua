@@ -16,7 +16,7 @@ function ENT:ApplyAnim()
 	self.LastAnim = self.CurAnim
 	self:ResetSequence(self.CurAnim)
 	if self.Cycle then self:SetCycle(self.Cycle) self.Cycle = nil end
-	self:SetPlaybackRate(self.PlaybackRate or 1.0)
+	self:SetPlaybackRate((self.PlaybackRate or 1.0) * (self.DopeRate or 1))
 end
 
 function ENT:SetAnim(anim)
@@ -32,7 +32,13 @@ end
 
 function ENT:SetRate(rate)
 	self.PlaybackRate = rate
-	self:SetPlaybackRate(rate)
+	self:SetPlaybackRate(rate * (self.DopeRate or 1))
+end
+
+-- spiced Pikmin animate at 2x speed
+function ENT:SetDopeRate(mult)
+	self.DopeRate = mult
+	self:SetPlaybackRate((self.PlaybackRate or 1.0) * mult)
 end
 function ENT:Think()
 	self:NextThink(CurTime())
