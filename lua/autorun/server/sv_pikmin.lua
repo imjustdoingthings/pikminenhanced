@@ -754,7 +754,7 @@ hook.Add("OnEntityCreated", "PikminAutoCarryAll", function(ent)
 end)
 
 --// NPC carry system
-local function SolidifyAndPrepareRagdoll(maxHp, ragdoll)
+function PikminPrepareCarcass(ragdoll, weight, maxCarriers, sprouts)
 	if not IsValid(ragdoll) or ragdoll.PikminCarcassPrepared then return end
 	ragdoll.PikminCarcassPrepared = true
 	
@@ -772,11 +772,6 @@ local function SolidifyAndPrepareRagdoll(maxHp, ragdoll)
 			end
 		end
 	end
-	
-	-- calculate carry weight and sprouts based on NPC health
-	local weight = math.max(1, math.floor(maxHp / 15))
-	local maxCarriers = weight * 2
-	local sprouts = math.max(1, math.floor(maxHp / 15))
 	
 	-- wake up all physics bones, enable motion, and clear pickup restrictions
 	for i = 0, physCount - 1 do
@@ -840,7 +835,8 @@ hook.Add("OnNPCKilled", "PikminPropifyKilled", function(npc, attacker, inflictor
 			rag:Spawn()
 			
 			-- Solidify and configure carry parameters
-			SolidifyAndPrepareRagdoll(maxHp, rag)
+			local weight = math.max(1, math.floor(maxHp / 15))
+			PikminPrepareCarcass(rag, weight, weight * 2, weight)
 		end
 		
 		-- remove the NPC immediately to prevent any default client/server ragdoll from spawning

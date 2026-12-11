@@ -487,8 +487,10 @@ local function PikSWepKeyPress(ply, key)
 			if ply:GetActiveWeapon().PunchTick and CurTime()-ply:GetActiveWeapon().PunchTick < 0.5 then return end
 			ply:GetActiveWeapon().PunchTick = CurTime()
 			local tr = util.QuickTrace(ply:GetShootPos(), ply:GetAimVector() * 100, ply)
-			if tr.Hit and tr.Entity:Health() > 0 and (tr.Entity:IsNPC() or tr.Entity:IsPlayer() or tr.Entity:GetClass() == "pikmin_fire") then
-				tr.Entity:TakeDamage(10, ply, ply:GetActiveWeapon())
+			local target = tr.Entity
+			if tr.Hit and target:Health() > 0
+				and (target:IsNPC() or target:IsPlayer() or target.PikminEnemy or target:GetClass() == "pikmin_fire") then
+				target:TakeDamage(10, ply, ply:GetActiveWeapon())
 				ply:EmitSound("pikmin/punch.wav")
 			else
 				ply:EmitSound("pikmin/punchair.wav",75,math.random(90,120))

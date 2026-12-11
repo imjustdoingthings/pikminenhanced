@@ -83,6 +83,9 @@ end
 
 hook.Add("ShouldCollide","PikiCollide",function(ent1,ent2)
 	if ent1.PikMdl and ent2.PikMdl then return false end
+	if ent1:GetParent() == ent2 or ent2:GetParent() == ent1 then return false end
+	if (ent1.Attacking and ent1.AttackTarget == ent2) or (ent2.Attacking and ent2.AttackTarget == ent1) then return false end
+	if (ent1.ShakingOff and ent2.PikminEnemy) or (ent2.ShakingOff and ent1.PikminEnemy) then return false end
 	if ent1.PikMdl and ent2:IsPlayer() and ent1.Olimar == ent2 then local wep = ent2:GetActiveWeapon() if not IsValid(wep) or wep:GetClass() == "olimar_gun" then return false end end
 end)
 
@@ -256,8 +259,27 @@ function ENT:Charge(obj)
 	end
 end
 
+function ENT:SetLatchedNonSolid(nonSolid)
+	if nonSolid then
+		if self.LatchedNonSolid then return end
+		self.LatchedNonSolid = true
+		timer.Simple(0, function()
+			if not IsValid(self) or not self.LatchedNonSolid then return end
+			self:SetNotSolid(true)
+			if IsValid(self.Phys) then self.Phys:EnableCollisions(false) end
+			self:CollisionRulesChanged()
+		end)
+	elseif self.LatchedNonSolid then
+		self.LatchedNonSolid = nil
+		self:SetNotSolid(false)
+		if IsValid(self.Phys) then self.Phys:EnableCollisions(true) end
+		self:CollisionRulesChanged()
+	end
+end
+
 function ENT:Drop()
 	self.IsCarry = nil
+	self:SetLatchedNonSolid(false)
 	if IsValid(self.AttackTarget) then
 		self.Attacking = false
 		if self:GetParent() == self.AttackTarget then
@@ -899,6 +921,7 @@ function ENT:Think()
 		if self.Poison or OnFire or self.DrownTick then
 			self.Attacking = false
 			self.AttackTarget = nil
+			self:SetLatchedNonSolid(false)
 			local quickpos = self:GetPos() + Vector(0, 0, 8)
 			self:SetParent()
 			self:SetPos(quickpos)
@@ -912,12 +935,14 @@ function ENT:Think()
 						if IsValid(v) and v ~= self and v.AttackTarget == self.AttackTarget then
 							v.Attacking = false
 							v.AttackTarget = nil
+							v:SetLatchedNonSolid(false)
 							local quickpos = v:GetPos() + Vector(0, 0, 8)
 							v:SetParent()
 							v:SetPos(quickpos)
 						end
 					end
 					self.Attacking = false
+					self:SetLatchedNonSolid(false)
 					local quickpos = self:GetPos() + Vector(0, 0, 8)
 					self:SetParent()
 					self:SetPos(quickpos)
@@ -1507,7 +1532,7 @@ function ENT:OnTakeDamage(DMGInfo)
 				dmg:SetInflictor(self)
 				dmg:SetDamageType(DMG_POISON)
 				for k,v in ipairs(ents.FindInSphere(poisonpos, 125)) do
-					if v:IsPlayer() or v:IsNPC() or v:GetClass() == "pikmin" then
+					if v:IsPlayer() or v:IsNPC() or v.PikminEnemy or v:GetClass() == "pikmin" then
 						v:TakeDamageInfo(dmg)
 					end
 				end
@@ -1593,8 +1618,9 @@ function ENT:DoGroundPoundSlam(impactPos)
 			v:TakeDamageInfo(dmgInfo)
 		end
 		
-		-- Stun NPCs only
-		if v:IsNPC() then
+		if IsValid(v) and v.PikminEnemy then
+			v.StunnedUntil = CurTime() + 1.5
+		elseif IsValid(v) and v:IsNPC() then
 			if COND_NPC_FREEZE then
 				v:SetCondition(COND_NPC_FREEZE)
 				local npc = v
@@ -1625,6 +1651,7 @@ function ENT:ShakeOff()
 	-- Detach from victim
 	self.Attacking   = false
 	self.AttackTarget = nil
+	self:SetLatchedNonSolid(false)
 	local quickpos = self:GetPos() + Vector(0, 0, 8)
 	self:SetParent()
 	self:SetPos(quickpos)
@@ -1671,6 +1698,7 @@ function ENT:Squish(prop)
 	self.Squished = true
 	self.Attacking = false
 	self.AttackTarget = nil
+	self:SetLatchedNonSolid(false)
 	self:SetParent() -- detach
 	
 	if IsValid(self.Phys) then
@@ -1700,6 +1728,7 @@ function ENT:Bury()
 	self.BuryTime = CurTime()
 	self.Attacking = false
 	self.AttackTarget = nil
+	self:SetLatchedNonSolid(false)
 	self:SetParent() -- Detach if parented
 	
 	-- make them impervious to control
@@ -1758,6 +1787,7 @@ function ENT:LatchOn(ent)
 	self.Victim = ent
 	self:SetAngles(dir)
 	self:SetParent(ent)
+	if ent.PikminEnemy then self:SetLatchedNonSolid(true) end
 end
 
 --//Shadow control params.
@@ -1845,6 +1875,14 @@ function ENT:PhysicsCollide(data,phys)
 		end
 		return
 	end
+	-- under Pikmin 2 rules, Pikmin attack unlit bomb rocks like enemies
+	if IsValid(hitEnt) and (hitEnt.PikminEnemy or (hitEnt.PikminBombRock and not hitEnt.PikIgnore)) and hitEnt:Health() > 0
+		and (self.Thrown or self.AttackTarget == hitEnt) then
+		timer.Simple(0, function()
+			if IsValid(self) and not self.Dead and IsValid(hitEnt) then self:StartTouch(hitEnt) end
+		end)
+		return
+	end
 	if data.HitEntity.Breakable and (self.AttackTarget == data.HitEntity or self.Thrown) then timer.Simple(0,function() self:LatchOn(data.HitEntity) end) return end
 	if self.Thrown then
 		local validcarry = IsCarryObject(data.HitEntity)
@@ -1858,8 +1896,9 @@ function ENT:PhysicsCollide(data,phys)
 end
 
 function ENT:StartTouch(obj)
-	if self.AttackTarget and not self.Thrown then
-		if self.AttackTarget.Breakable then self:LatchOn(data.HitEntity) return end
+	if obj == self.AttackTarget and obj.Breakable and not self.Thrown then
+		self:LatchOn(obj)
+		return
 	end
 	if not (self.AttackTarget or self.Thrown) then
 		if obj:IsPlayer() then
