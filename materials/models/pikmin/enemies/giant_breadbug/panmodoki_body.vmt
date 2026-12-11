@@ -1,0 +1,7 @@
+"VertexLitGeneric"
+{
+	"$basetexture" "models/pikmin/enemies/giant_breadbug/panmodoki"
+	"$halflambert" "1"
+	"$envmap" "env_cubemap"
+	"$envmaptint" "[0.18 0.18 0.18]"
+}
