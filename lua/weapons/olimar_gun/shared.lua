@@ -803,13 +803,17 @@ local IconColor = Color(255,255,255,255)
 local TextColor = Color(255,255,255,255)
 local MinPikiDistance = 40000
 
+-- cache "swimming" sequence IDs per model instead of calling GetSequenceName every frame
+local SwimSeqCache = {}
+
 function SWEP:DrawHUD()
 	if HideOlimarHUD then return end
+	local ply = LocalPlayer()
 	local CurPik = 0
 	local MinDist = MinPikiDistance
-	local opos = LocalPlayer():GetPos()
-	local heldpiki = LocalPlayer():GetNWEntity("piki")
-	local selectedColor = LocalPlayer():GetNWInt("SelectedPikiColor", 0)
+	local opos = ply:GetPos()
+	local heldpiki = ply:GetNWEntity("piki")
+	local selectedColor = ply:GetNWInt("SelectedPikiColor", 0)
 	local ourEnts = 0
 	local selectedDist = MinPikiDistance
 	for k = 1, PikminModelCount do
@@ -817,13 +821,23 @@ function SWEP:DrawHUD()
 		if not IsValid(v) then continue end
 		local parent = v:GetParent()
 		if not IsValid(parent) or not parent.GetOlimar or parent:GetOlimar() ~= self.Owner then continue end
+
+		-- one GetModel for both the sequence check and the icon index
+		local mdl = v:GetModel()
+		local swim = SwimSeqCache[mdl]
+		if swim == nil then
+			swim = v:LookupSequence("swimming") or -1
+			SwimSeqCache[mdl] = swim
+		end
 		local seq = v:GetSequence()
-		if seq > 2 and v:GetSequenceName(seq) ~= "swimming" then continue end
+		if seq > 2 and seq ~= swim then continue end
+
 		ourEnts = ourEnts+1
 		local dist = v:GetPos():DistToSqr(opos)
+		local icon = ColorModelIndex[mdl] or 0
 		if parent == heldpiki then
 			MinDist = 0
-			CurPik = dist <= MinPikiDistance and table.KeyFromValue(ColorModelTable,v:GetModel()) or 0
+			CurPik = dist <= MinPikiDistance and icon or 0
 			continue
 		end
 		-- Prioritize showing the selected Pikmin color on the HUD
@@ -832,11 +846,11 @@ function SWEP:DrawHUD()
 			if dist <= selectedDist then
 				selectedDist = dist
 				MinDist = -1
-				CurPik = table.KeyFromValue(ColorModelTable,v:GetModel())
+				CurPik = icon
 			end
 		elseif MinDist ~= -1 and dist <= MinDist then
 			MinDist = dist
-			CurPik = table.KeyFromValue(ColorModelTable,v:GetModel())
+			CurPik = icon
 		end
 	end
 	local w,h = ScrW(),ScrH()

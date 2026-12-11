@@ -64,24 +64,21 @@ function ENT:Think()
 		self.Emitter = nil
 	end
 
-	if self.BoneModel ~= self:GetModel() then self:RefreshBones() end
-	local body = self.BodyBone
-	if not body then return end
-
 	local isCrushed = pik and pik:GetCrushed()
 	local isBuried = pik and pik:GetBuried()
 	local impactTime = self:GetGroundPoundImpactTime()
 	local poundDT = impactTime > 0 and (CurTime() - impactTime) or -1
 	local pounding = poundDT >= 0 and poundDT < 0.35
 
-	-- reset bones back to normal once deformation ends
+	-- skip the model/bone checks when nothing is deforming (unless we need to reset)
 	if not isCrushed and not isBuried and not pounding then
 		if self.DeformDirty then
+			if self.BoneModel ~= self:GetModel() then self:RefreshBones() end
 			if self.MatrixApplied then
 				self:DisableMatrix("RenderMultiply")
 				self.MatrixApplied = nil
 			end
-			self:ManipulateBonePosition(body, VEC_ZERO)
+			if self.BodyBone then self:ManipulateBonePosition(self.BodyBone, VEC_ZERO) end
 			for i = 0, self:GetBoneCount() - 1 do
 				self:ManipulateBoneScale(i, VEC_ONE)
 			end
@@ -89,6 +86,10 @@ function ENT:Think()
 		end
 		return
 	end
+
+	if self.BoneModel ~= self:GetModel() then self:RefreshBones() end
+	local body = self.BodyBone
+	if not body then return end
 
 	-- mark bones for reset when deformation ends
 	self.DeformDirty = true

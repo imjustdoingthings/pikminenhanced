@@ -41,6 +41,10 @@ ColorModelTable = {
 "models/pikmin/pikmin_puffmin3.mdl",
 }
 
+-- reverse lookup so the weapon HUD doesn't scan ColorModelTable every frame
+ColorModelIndex = {}
+for i = 1, #ColorModelTable do ColorModelIndex[ColorModelTable[i]] = i end
+
 PikHealth = {
 24,
 18,

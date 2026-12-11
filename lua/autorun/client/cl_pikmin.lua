@@ -510,8 +510,10 @@ hook.Add("PostPlayerDraw", "PikiGlow", function(ply)
 end)
 
 hook.Add("ShouldCollide","PikiCollide",function(ent1,ent2)
-	if ent1:GetClass() == "pikmin" and ent2:GetClass() == "pikmin" then return false end
-	if ent1:GetClass() == "pikmin" and ent2:IsPlayer() and ent1:GetOlimar() == ent2 then local wep = ent2:GetActiveWeapon() if not IsValid(wep) or wep:GetClass() == "olimar_gun" then return false end end
+	-- runs on every collision pair, so check the datatable accessor instead of GetClass
+	if not ent1.GetOlimar then return end
+	if ent2.GetOlimar then return false end
+	if ent2:IsPlayer() and ent1:GetOlimar() == ent2 then local wep = ent2:GetActiveWeapon() if not IsValid(wep) or wep:GetClass() == "olimar_gun" then return false end end
 end)
 
 gameevent.Listen("player_spawn")
@@ -669,13 +671,14 @@ local function DrawCarryOverlay(ent)
 	local pos = ent:WorldSpaceCenter()
 	local _, max = ent:WorldSpaceAABB()
 	
-	local ang = LocalPlayer():EyeAngles()
-	ang:RotateAroundAxis(LocalPlayer():GetForward(), 270)
-	ang:RotateAroundAxis(LocalPlayer():GetRight(), -180)
-	ang:RotateAroundAxis(LocalPlayer():GetUp(), 90)
+	local ply = LocalPlayer()
+	local ang = ply:EyeAngles()
+	ang:RotateAroundAxis(ply:GetForward(), 270)
+	ang:RotateAroundAxis(ply:GetRight(), -180)
+	ang:RotateAroundAxis(ply:GetUp(), 90)
 	ang = Angle(0, ang.y, ang.r)
 	
-	local scale = math.min(0.7, pos:Distance(LocalPlayer():GetPos()) / 256)
+	local scale = math.min(0.7, pos:Distance(ply:GetPos()) / 256)
 	pos = Vector(pos.x, pos.y, max.z + 60 * scale)
 	
 	cam.Start3D2D(pos, ang, scale)
@@ -700,23 +703,42 @@ local function DrawCarryOverlay(ent)
 	cam.IgnoreZ(false)
 end
 
+-- cache carryable props and refresh periodically instead of scanning every frame
+local cv_showcarry = GetConVar("pik_always_show_carry")
+local carryProps, carryPropCount, nextCarryScan = {}, 0, 0
+
+local function RefreshCarryProps()
+	local n = 0
+	for _, ent in ipairs(ents.FindByClass("prop_physics")) do
+		if IsValid(ent) and (ent:GetNWBool("iscarry") or (PikiCarryDict and PikiCarryDict[ent:GetModel()])) then
+			n = n + 1
+			carryProps[n] = ent
+		end
+	end
+	for i = n + 1, carryPropCount do carryProps[i] = nil end
+	carryPropCount = n
+end
+
 hook.Add("PreDrawEffects", "PikminAlwaysShowCarry", function()
-	if not GetConVar("pik_always_show_carry"):GetBool() then return end
+	if not cv_showcarry:GetBool() then return end
 	
 	local localPly = LocalPlayer()
 	if not IsValid(localPly) then return end
+	
+	local now = CurTime()
+	if now >= nextCarryScan then
+		nextCarryScan = now + 0.5
+		RefreshCarryProps()
+	end
 	
 	local maxDrawDist = 800 * 800
 	local plyPos = localPly:GetPos()
 	local activeToolEnt = EntityDraw
 	
-	for _, ent in ipairs(ents.FindByClass("prop_physics")) do
-		if IsValid(ent) and ent ~= activeToolEnt then
-			if ent:GetNWBool("iscarry") or (PikiCarryDict and PikiCarryDict[ent:GetModel()]) then
-				if ent:GetPos():DistToSqr(plyPos) <= maxDrawDist then
-					DrawCarryOverlay(ent)
-				end
-			end
+	for i = 1, carryPropCount do
+		local ent = carryProps[i]
+		if IsValid(ent) and ent ~= activeToolEnt and ent:GetPos():DistToSqr(plyPos) <= maxDrawDist then
+			DrawCarryOverlay(ent)
 		end
 	end
 end)
