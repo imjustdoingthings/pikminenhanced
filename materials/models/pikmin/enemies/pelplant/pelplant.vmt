@@ -1,0 +1,6 @@
+"VertexLitGeneric"
+{
+	"$basetexture" "models/pikmin/enemies/pelplant/pelplant"
+	"$halflambert" "1"
+	"$nocull" "1"
+}
