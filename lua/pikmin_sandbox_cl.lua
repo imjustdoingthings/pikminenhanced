@@ -50,7 +50,11 @@ hook.Add("PopulateToolMenu","PikiToolMenu",function()
 		local showcarrybox = panel:CheckBox("#pikimenu.alwaysshowcarry", "pik_always_show_carry")
 		panel:ControlHelp("#pikimenu.alwaysshowcarry2")
 
-		
+		local bombMode = panel:ComboBox("Bomb Rock Rules", "pik_bombrock_mode")
+		bombMode:AddChoice("Pikmin 2 (hit to light)", "0")
+		bombMode:AddChoice("Pikmin 1 (Yellow Pikmin carry)", "1")
+		bombMode:AddChoice("Pikmin 3/4 (all Pikmin carry)", "2")
+		panel:ControlHelp("Pikmin 2: Pikmin attack bomb rocks and one hit lights the fuse. Pikmin 1 / 3 / 4: squad Pikmin pick them up and set them down lit where they land when thrown.")
 
 		local meshbox = panel:CheckBox("Enable Pikmin Meshing", "piki_mesh")
 		panel:ControlHelp("Makes Pikmin group behind you in a fixed array at a fixed distance. This copies how Pikmin move in the squad in Pikmin 1-4.")

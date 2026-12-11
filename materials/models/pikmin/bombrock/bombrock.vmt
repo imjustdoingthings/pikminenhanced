@@ -1,0 +1,5 @@
+"VertexLitGeneric"
+{
+	"$basetexture" "models/pikmin/bombrock/bombrock"
+	"$surfaceprop" "rock"
+}
