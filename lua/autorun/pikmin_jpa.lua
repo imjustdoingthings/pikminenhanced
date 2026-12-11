@@ -7,7 +7,8 @@
 --   PikminJPA.CreateSet(set, {ids}, pos, opts)        -> list of emitters
 --   em:Stop()   stop creating particles (existing ones live out their life)
 --   em:Kill()   remove now
--- Server: PikminJPA.Play(set, {ids}, pos, scale)       broadcasts a one-shot to nearby clients.
+-- Server: PikminJPA.Play(set, {ids}, pos, scale, dir)  broadcasts a one-shot to nearby clients
+--                                                     (dir: optional GMod Vector for emitter up).
 
 PikminJPA = PikminJPA or {}
 
@@ -17,13 +18,15 @@ if SERVER then
 		AddCSLuaFile("pikmin_fx/" .. f)
 	end
 	util.AddNetworkString("PikminJPA")
-	function PikminJPA.Play(set, ids, pos, scale)
+	function PikminJPA.Play(set, ids, pos, scale, dir)
 		net.Start("PikminJPA")
 		net.WriteString(set)
 		net.WriteUInt(#ids, 6)
 		for _, id in ipairs(ids) do net.WriteUInt(id, 16) end
 		net.WriteVector(pos)
 		net.WriteFloat(scale or 1)
+		net.WriteBool(dir ~= nil)
+		if dir then net.WriteNormal(dir) end
 		net.SendPVS(pos)
 	end
 	return
@@ -242,7 +245,7 @@ function EM:CreateParticle()
 	local vpos, omni, axis = self:Volume(dyn, self:Param("volumeSize"), self:Param("volumeSweep"), self:Param("volumeMinRad"))
 	local scale = self.scale * self:Param("scale")
 	local p = {
-		age = 0,
+		age = self.birthAge or 0,
 		life = math.max(1, self:Param("lifeTime") * (1 - rnd() * dyn.lifeTimeRndm)),
 		local_ = vpos * scale,
 		baseVel = Vector(0, 0, 0),
@@ -326,7 +329,7 @@ end
 function EM:StepParticle(p, df)
 	local def = self.def
 	p.age = p.age + df
-	if p.age >= p.life then return false end
+	if p.age >= p.life + 1e-4 then return false end -- small tolerance for frame accumulation drift
 	p.time = p.age / p.life
 	local fieldVel = Vector(0, 0, 0)
 	for _, f in ipairs(def.fields) do
@@ -361,6 +364,8 @@ function EM:Think(df)
 		if self.first then f0 = f0 - 1 end
 		for f = f0 + 1, f1 do
 			if maxF > 0 and f >= maxF then self.stopped = true break end
+			-- offset birthAge so a 1-frame particle survives until the next frame even at high FPS
+			self.birthAge = self.frame - f
 			if (dyn.rateStep or 0) == 0 or f % (dyn.rateStep + 1) == 0 then self:Emit() end
 		end
 	end
@@ -595,7 +600,8 @@ net.Receive("PikminJPA", function()
 	for i = 1, n do ids[i] = net.ReadUInt(16) end
 	local pos = net.ReadVector()
 	local scale = net.ReadFloat()
-	PikminJPA.CreateSet(set, ids, pos, { scale = scale })
+	local dir = net.ReadBool() and net.ReadNormal() or nil
+	PikminJPA.CreateSet(set, ids, pos, { scale = scale, dir = dir })
 end)
 
 hook.Add("Think", "PikminJPA", function()
