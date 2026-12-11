@@ -4,6 +4,7 @@ ENT.PrintName		= "Master Onion (Pikmin 3)"
 ENT.Author			= "jznxie"
 ENT.Purpose			= "Spawn the Master Onion"
 ENT.Category		= "#pikmin"
+ENT.SubCategory = "#spawnmenu.category.entities"
 
 ENT.Spawnable = true
 ENT.AdminOnly = false

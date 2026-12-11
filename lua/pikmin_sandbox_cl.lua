@@ -49,7 +49,9 @@ hook.Add("PopulateToolMenu","PikiToolMenu",function()
 		panel:ControlHelp("#pikimenu.carryall2")
 		local showcarrybox = panel:CheckBox("#pikimenu.alwaysshowcarry", "pik_always_show_carry")
 		panel:ControlHelp("#pikimenu.alwaysshowcarry2")
+
 		
+
 		local meshbox = panel:CheckBox("Enable Pikmin Meshing", "piki_mesh")
 		panel:ControlHelp("Makes Pikmin group behind you in a fixed array at a fixed distance. This copies how Pikmin move in the squad in Pikmin 1-4.")
 		
@@ -244,86 +246,6 @@ hook.Add("PopulateMenuBar","PikiContext",function(bar)
 		optionPaint(option5,w,h)
 	end
 end)
-
---hacky fix for entity list
-if not PikiLayoutFixed then
-	PikiLayout = nil
-	PikiLayoutFixed = false
-	PikiBaseEntSwitchPanelFun = nil
-	local function CreateContentIconWrapper(data,name,panel)
-		data = data[name]
-		if not data then return end
-		spawnmenu.CreateContentIcon( data.ScriptedEntityType or "entity", panel, {
-			nicename	= data.PrintName or data.ClassName,
-			spawnname	= name,
-			material	= data.IconOverride or "entities/" .. name .. ".png",
-			admin		= data.AdminOnly
-		})
-	end
-	local function FixPikiEntList(pnlContent)
-		if IsValid(pnlContent.SelectedPanel) then
-			local scroll = pnlContent.SelectedPanel:GetChild(0)
-			if not IsValid(scroll) then return end
-			local layout = scroll:GetChild(0)
-			if not IsValid(layout) then return end
-
-			if not PikiLayout then
-				local child = layout:GetChildren()
-				for k,v in ipairs(child) do
-					if v.GetSpawnName and v:GetSpawnName() == "pikmin" then PikiLayout = layout break end
-				end
-				if layout == PikiLayout then for k,v in ipairs(child) do v:Remove() end end
-			end
-			if PikiLayout and layout == PikiLayout then
-				PikiLayoutFixed = true
-				hook.Remove("SpawnMenuOpen","PikiSpawnMenuOpen")
-				local ents = list.Get("SpawnableEntities")
-				CreateContentIconWrapper(ents,"pikmin",pnlContent.SelectedPanel)
-				CreateContentIconWrapper(ents,"pikmin_sprout",pnlContent.SelectedPanel)
-				CreateContentIconWrapper(ents,"pikmin_player",pnlContent.SelectedPanel)
-				CreateContentIconWrapper(ents,"pikmin_onion",pnlContent.SelectedPanel)
-				CreateContentIconWrapper(ents,"pikmin_onion_p3",pnlContent.SelectedPanel)
-				CreateContentIconWrapper(ents,"pikmin_onion_master",pnlContent.SelectedPanel)
-				CreateContentIconWrapper(ents,"pikmin_bud",pnlContent.SelectedPanel)
-				CreateContentIconWrapper(ents,"pikmin_nectar",pnlContent.SelectedPanel)
-				CreateContentIconWrapper(ents,"pikmin_fire",pnlContent.SelectedPanel)
-				CreateContentIconWrapper(ents,"pikmin_gas",pnlContent.SelectedPanel)
-				CreateContentIconWrapper(ents,"pikmin_wire",pnlContent.SelectedPanel)
-			end
-		end
-	end
-	hook.Add("SpawnMenuOpen","PikiSpawnMenuOpen",function()
-		if not g_SpawnMenu then return end
-		local entPanel = nil
-		for k,v in ipairs(g_SpawnMenu.CreateMenu.Items) do
-			if v.Name == "#spawnmenu.category.entities" then
-				entPanel = v.Panel
-				break
-			end
-		end
-		if entPanel then
-			local pnlContent = entPanel:Find("SpawnmenuContentPanel")
-			if not PikiLayoutFixed then FixPikiEntList(pnlContent) end
-			pnlContent.SwitchPanel = function(self,panel)
-				if ( IsValid( self.SelectedPanel ) ) then
-					self.SelectedPanel:SetVisible( false )
-					self.SelectedPanel = nil
-				end
-
-				self.SelectedPanel = panel
-
-				if ( !IsValid( panel ) ) then return end
-				if not PikiLayoutFixed then FixPikiEntList(self) end
-
-				self.HorizontalDivider:SetRight( self.SelectedPanel )
-				self.HorizontalDivider:InvalidateLayout( true )
-
-				self.SelectedPanel:SetVisible( true )
-				self:InvalidateParent()
-			end
-		end
-	end)
-end
 
 spawnmenu.AddPropCategory("pikmin","#pikmin",{
 {

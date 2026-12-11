@@ -4,6 +4,7 @@ ENT.PrintName		= "#pikmin"
 ENT.Author			= "Aska & jasherton"
 ENT.Purpose			= "Spawn a Pikmin companion."
 ENT.Category		= "#pikmin"
+ENT.SubCategory = "#spawnmenu.category.entities"
 
 ENT.Spawnable			= true
 ENT.AdminOnly			= false

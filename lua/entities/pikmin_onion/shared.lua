@@ -4,6 +4,7 @@ ENT.PrintName		= "#pikmin_onion"
 ENT.Author			= "jasherton"
 ENT.Purpose			= "Spawn the Onion"
 ENT.Category		= "#pikmin"
+ENT.SubCategory = "#spawnmenu.category.entities"
 
 ENT.Spawnable = true
 ENT.AdminOnly = false
