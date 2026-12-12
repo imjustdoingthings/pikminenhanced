@@ -1,0 +1,7 @@
+"VertexLitGeneric"
+{
+	"$basetexture" "models/debug/debugwhite"
+	"$color2" "[1 0.78 0.15]"
+	"$nocull" "1"
+	"$halflambert" "1"
+}
