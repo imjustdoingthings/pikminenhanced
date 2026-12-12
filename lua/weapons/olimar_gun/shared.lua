@@ -493,6 +493,7 @@ local function PikSWepKeyPress(ply, key)
 		if ply:GetActiveWeapon().Whistling then return end
 		local throwpikmin = NextThrowPikmin(ply)
 		if throwpikmin then
+			ply:GetActiveWeapon().PunchTick = CurTime()
 			local grabSound = throwpikmin.Color == 7 and "pikmin/pikmin_pink_grab.wav" or throwpikmin.Color == 8 and "pikmin/pikmin_rock_grab.wav" or "pikmin/grab.wav"
 			timer.Simple(0.03,function() throwpikmin:EmitSound(grabSound, 100, math.random(98, 105)) end)
 			ply:SetNWEntity("piki",throwpikmin)
@@ -763,8 +764,6 @@ local function PikSWepKeyRelease(ply, key)
 					timer.Remove("OlimarGunIdle"..ply:GetActiveWeapon():EntIndex())
 				end
 				timer.Create("OlimarGunIdle"..ply:GetActiveWeapon():EntIndex(), 0.8, 1, function() ply:GetActiveWeapon():SendWeaponAnim(ACT_VM_IDLE) end)
-				local force = throwpikmin.Color == 2 and 56 or throwpikmin.Color == 7 and 50 or 40
-				local forceMult = 0.8+math.min(0.3,CurTime()-ply:GetActiveWeapon().ThrowTick)
 				local phys = throwpikmin:GetPhysicsObject()
 				throwpikmin.ThrowNext = CurTime() + 1
 				local right = ply:EyeAngles():Right()
@@ -912,9 +911,7 @@ if CLIENT then
 		local wep = ply:GetActiveWeapon() if not IsValid(wep) or wep:GetClass() ~= "olimar_gun" then return end
 
 		local heldpiki = ply:GetNWEntity("piki")
-		if not IsValid(heldpiki) or heldpiki == ply then wep.ClientThrowTick = nil return end
-
-		if not wep.ClientThrowTick then wep.ClientThrowTick = CurTime() end
+		if not IsValid(heldpiki) or heldpiki == ply then return end
 
 		local aimVector = ply:GetAimVector()
 		local pikiColor = 1
@@ -924,9 +921,6 @@ if CLIENT then
 				break
 			end
 		end
-		local force = pikiColor == 2 and 56 or pikiColor == 7 and 50 or 40
-		local forceMult = 0.8 + math.min(0.3, CurTime() - wep.ClientThrowTick)
-
 		local right = ply:EyeAngles():Right()
 		local up = ply:EyeAngles():Up()
 		local offset = right * 10 - up * 8 + aimVector * 20
