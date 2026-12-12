@@ -1,5 +1,6 @@
 AddCSLuaFile("autorun/sh_pikmin.lua")
 AddCSLuaFile("autorun/client/cl_pikmin.lua")
+AddCSLuaFile("pikmin_camera.lua")
 AddCSLuaFile("pikmin_sandbox_cl.lua")
 include("autorun/sh_pikmin.lua")
 

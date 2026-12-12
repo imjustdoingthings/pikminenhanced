@@ -1,5 +1,7 @@
 if (SERVER) then
 	AddCSLuaFile("shared.lua")
+	AddCSLuaFile("pikmin_reticle.lua")
+	AddCSLuaFile("pikmin_reticle_mesh.lua")
 	SWEP.Weight				= 5
 	SWEP.AutoSwitchTo		= false
 	SWEP.AutoSwitchFrom		= false
@@ -84,7 +86,34 @@ local function CalcThrowVelocity(startPos, aimHitPos)
 	return vel_h + Vector(0, 0, vel_z)
 end
 
-local function GetAimTarget(ply)
+-- Use the same priority for the cursor and pickup, without sorting the squad.
+local function NextThrowPikmin(ply)
+	local selected = ply:GetNWInt("SelectedPikiColor", 0)
+	local origin, now = ply:GetPos(), CurTime()
+	local best, bestDist, matched
+	for i = 1, PikminCount do
+		local v = PikminList[i]
+		if IsValid(v) and v.Olimar == ply and v.ThrowNext <= now and not v.Thrown
+			and not v.Carrying and not v.Drinking and not v:IsOnFire() and not v.Attacking and not v.Poison then
+			local dist = v:GetPos():DistToSqr(origin)
+			local match = selected > 0 and v.Color == selected
+			if dist <= 200 * 200 and (not best or (match and not matched) or (match == matched and dist < bestDist)) then
+				best, bestDist, matched = v, dist, match
+			end
+		end
+	end
+	return best
+end
+
+local function CursorKind(ply)
+	local held = ply:GetNWEntity("piki")
+	if IsValid(held) and held ~= ply then
+		return held.Color or ply:GetNWInt("SelectedPikiColor", 1)
+	end
+	return ply:GetActiveWeapon():GetNWInt("NextThrowColor", 0)
+end
+
+local function GetAimTarget(ply, throwColor)
 	local isThirdperson = false
 	if CLIENT then
 		isThirdperson = GetConVar("pikmin_camera"):GetBool()
@@ -93,13 +122,7 @@ local function GetAimTarget(ply)
 	end
 
 	if isThirdperson then
-		local pikiColor = 1
-		local heldpiki = ply:GetNWEntity("piki")
-		if IsValid(heldpiki) and heldpiki ~= ply then
-			pikiColor = heldpiki.Color or 1
-		else
-			pikiColor = ply:GetNWInt("SelectedPikiColor", 1)
-		end
+		local pikiColor = throwColor or CursorKind(ply)
 
 		local maxDist = 450
 		if pikiColor == 2 then -- Yellow
@@ -264,6 +287,12 @@ function SWEP:SecondaryAttack()
 	if self.Whistling then return end
 	if self.ChargeTick and CurTime()-self.ChargeTick < 0.5 then return end
 	local tr = util.QuickTrace(self.Owner:GetShootPos(), (self.Owner:GetAimVector() * 3000), self.Owner)
+	if self.Owner:GetInfoNum("pikmin_camera",0)==1 then
+		local cursor=GetAimTarget(self.Owner)
+		if IsValid(cursor.Entity) and not cursor.Entity:IsWorld() and not util.TraceLine({
+			start=self.Owner:GetShootPos(),endpos=cursor.HitPos,mask=MASK_SOLID_BRUSHONLY
+		}).Hit then tr=cursor end
+	end
 	if IsValid(tr.Entity) then
 		if tr.Entity.PikIgnore then
 			if not tr.Entity:IsNPC() then return end
@@ -304,6 +333,14 @@ end
 
 function SWEP:Think()
 	if not SERVER then return end
+	if CurTime() >= (self.NextCursorCheck or 0) then
+		self.NextCursorCheck = CurTime() + 0.1
+		if IsValid(self.Owner) and self.Owner:GetInfoNum("pikmin_camera", 0) == 1 then
+			local nextPik = NextThrowPikmin(self.Owner)
+			local kind = nextPik and nextPik.Color or 0
+			if self:GetNWInt("NextThrowColor", 0) ~= kind then self:SetNWInt("NextThrowColor", kind) end
+		end
+	end
 	if self.Swarm then
 		local dirX = self.Owner:KeyDown(IN_MOVELEFT) and -1 or self.Owner:KeyDown(IN_MOVERIGHT) and 1 or 0
 		local dirZ = self.Owner:KeyDown(IN_BACK) and -1 or self.Owner:KeyDown(IN_FORWARD) and 1 or 0
@@ -454,30 +491,8 @@ local function PikSWepKeyPress(ply, key)
 		end
 	elseif key == IN_ATTACK then
 		if ply:GetActiveWeapon().Whistling then return end
-		local piki = {}
-		local opos = ply:GetPos()
-		local ctime = CurTime()
-		for i = 1, PikminCount do
-			local v = PikminList[i]
-			if IsValid(v) and v.Olimar == ply and v.ThrowNext <= ctime and v:GetPos():Distance(opos) <= 200 and not v.Thrown and not v.Carrying and not v.Drinking and not v:IsOnFire() and not v.Attacking and not v.Poison then
-				table.insert(piki,v)
-			end
-		end
-		if #piki ~= 0 then
-			ply:GetActiveWeapon().ThrowTick = CurTime()
-			ply:GetActiveWeapon().PunchTick = CurTime()
-			local selectedColor = ply:GetNWInt("SelectedPikiColor", 0)
-			if selectedColor > 0 then
-				table.sort(piki, function(a, b)
-					local aMatch = a.Color == selectedColor
-					local bMatch = b.Color == selectedColor
-					if aMatch ~= bMatch then return aMatch end
-					return a:GetPos():Distance(opos) < b:GetPos():Distance(opos)
-				end)
-			else
-				table.sort(piki,function(a,b) return a:GetPos():Distance(opos) < b:GetPos():Distance(opos) end)
-			end
-			local throwpikmin = piki[1]
+		local throwpikmin = NextThrowPikmin(ply)
+		if throwpikmin then
 			local grabSound = throwpikmin.Color == 7 and "pikmin/pikmin_pink_grab.wav" or throwpikmin.Color == 8 and "pikmin/pikmin_rock_grab.wav" or "pikmin/grab.wav"
 			timer.Simple(0.03,function() throwpikmin:EmitSound(grabSound, 100, math.random(98, 105)) end)
 			ply:SetNWEntity("piki",throwpikmin)
@@ -762,8 +777,8 @@ local function PikSWepKeyRelease(ply, key)
 					startPos = ply:GetShootPos() + offset
 				end
 				throwpikmin:SetPos(startPos)
-				
-				local trAim = GetAimTarget(ply)
+
+				local trAim = GetAimTarget(ply, throwpikmin.Color)
 				local aimHitPos = trAim.HitPos
 				
 				local vel = CalcThrowVelocity(startPos, aimHitPos)
@@ -973,33 +988,19 @@ if CLIENT then
 
 	end)
 
-	hook.Add("PostDrawTranslucentRenderables", "PikiWhistleEffect", function()
+	local drawReticle = include("pikmin_reticle.lua")
+
+	function SWEP:DoDrawCrosshair()
+		if GetConVar("pikmin_camera"):GetBool() then return true end
+	end
+
+	hook.Add("PostDrawTranslucentRenderables", "PikiWhistleEffect", function(depth, skybox)
+		if depth or skybox then return end
 		local ply = LocalPlayer() if not IsValid(ply) then return end
 		local wep = ply:GetActiveWeapon() if not IsValid(wep) or wep:GetClass() ~= "olimar_gun" then return end
 
-		-- Draw the big pink cursor if thirdperson camera is active
 		if GetConVar("pikmin_camera"):GetBool() then
-			local tr = GetAimTarget(ply)
-			if tr.Hit and not tr.HitSky then
-				local dist = ply:GetShootPos():Distance(tr.HitPos)
-				if dist <= 600 then
-					local alpha = 220
-					if dist > 450 then
-						local ratio = (dist - 450) / 150
-						alpha = math.max(0, 220 * (1 - ratio))
-					end
-					
-					if alpha > 0 then
-						local cursorSize = 24 + dist * 0.06
-						
-						render.SetMaterial(Material("effects/select_ring"))
-						render.DrawQuadEasy(tr.HitPos + tr.HitNormal * 0.5, tr.HitNormal, cursorSize, cursorSize, Color(255, 100, 255, alpha), CurTime() * 45)
-						
-						render.SetMaterial(Material("sprites/light_glow02_add"))
-						render.DrawSprite(tr.HitPos + tr.HitNormal * 2, cursorSize * 0.4, cursorSize * 0.4, Color(255, 150, 255, alpha * (255 / 220)))
-					end
-				end
-			end
+			drawReticle(ply, GetAimTarget(ply), CursorKind(ply))
 		end
 
 		-- Whistle rendering & particle logic

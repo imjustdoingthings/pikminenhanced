@@ -629,19 +629,7 @@ end)
 -- pikmin camera
 CreateConVar("pikmin_camera", "0", {FCVAR_ARCHIVE, FCVAR_USERINFO}, "Enable third-person Pikmin camera")
 CreateConVar("pikmin_camera_zoom", "2", {FCVAR_ARCHIVE, FCVAR_USERINFO}, "Pikmin camera zoom level (1=closest, 2=closer, 3=furthest)")
-CreateConVar("pikmin_camera_birds", "1", {FCVAR_ARCHIVE, FCVAR_USERINFO}, "Pikmin camera birds-eye level (1=standard, 2=mid, 3=full)")
-
-local cameraZoomDistances = {
-	[1] = 380, -- closest
-	[2] = 450, -- closer
-	[3] = 650  -- furthest
-}
-
-local cameraPitchAngles = {
-	[1] = 25, -- standard
-	[2] = 55, -- sort of birds-eye
-	[3] = 82  -- full birds-eye
-}
+CreateConVar("pikmin_camera_birds", "1", {FCVAR_ARCHIVE, FCVAR_USERINFO}, "Pikmin camera angle (1=behind, 2=overhead, 3=legacy top-down)")
 
 -- play sound on convar changes
 local function PlayCameraAdjustSound()
@@ -668,72 +656,19 @@ end)
 concommand.Add("pikmin_camera_birds_cycle", function()
 	local cv = GetConVar("pikmin_camera_birds")
 	local curVal = cv:GetInt()
-	local nextVal = curVal >= 3 and 1 or (curVal + 1)
+	local nextVal = curVal == 1 and 2 or 1
 	cv:SetInt(nextVal)
 end)
 
 hook.Add("InitPostEntity", "PikminCameraWelcome", function()
 	timer.Simple(5, function()
 		if IsValid(LocalPlayer()) then
-			LocalPlayer():ChatPrint("[Pikmin Camera] Binds available: bind KEY pikmin_camera_toggle, pikmin_camera_zoom_cycle, pikmin_camera_birds_cycle")
+			LocalPlayer():ChatPrint("[Pikmin Camera] Binds available: bind KEY pikmin_camera_toggle, +pikmin_camera_zoom, pikmin_camera_birds_cycle, +pikmin_camera_center")
 		end
 	end)
 end)
 
-hook.Add("CalcView", "PikminThirdPersonCamera", function(ply, pos, angles, fov)
-	if not GetConVar("pikmin_camera"):GetBool() then
-		-- reset the smoothing if camera is disabled
-		ply.PikCamSmoothDistance = nil
-		ply.PikCamSmoothPitch = nil
-		return
-	end
-	if not ply:Alive() or ply:GetNWBool("ispikmin") then return end
-	
-	local zoomLvl = math.Clamp(GetConVar("pikmin_camera_zoom"):GetInt(), 1, 3)
-	local birdsLvl = math.Clamp(GetConVar("pikmin_camera_birds"):GetInt(), 1, 3)
-	
-	local targetDistance = cameraZoomDistances[zoomLvl]
-	local targetPitch = cameraPitchAngles[birdsLvl]
-	
-	-- initialize smoothed variables if missing
-	if not ply.PikCamSmoothDistance then
-		ply.PikCamSmoothDistance = targetDistance
-	end
-	if not ply.PikCamSmoothPitch then
-		ply.PikCamSmoothPitch = targetPitch
-	end
-	
-	-- interpolate towards targets
-	local dT = FrameTime()
-	ply.PikCamSmoothDistance = Lerp(math.min(1.0, 8 * dT), ply.PikCamSmoothDistance, targetDistance)
-	ply.PikCamSmoothPitch = Lerp(math.min(1.0, 8 * dT), ply.PikCamSmoothPitch, targetPitch)
-	
-	-- camera angles: lock pitch to smoothed pitch, yaw matches player look
-	local camAngles = Angle(ply.PikCamSmoothPitch, angles.y, 0)
-	-- I'll come back to this later, since Olimar technically can't look up or down in the Pikmin games.
-
-	-- camera head offset slightly above player
-	local targetHeadPos = ply:GetPos() + Vector(0, 0, 48)
-	local pushBack = camAngles:Forward() * -ply.PikCamSmoothDistance
-	
-	-- anti clip
-	local tr = util.TraceHull({
-		start = targetHeadPos,
-		endpos = targetHeadPos + pushBack,
-		filter = ply,
-		mins = Vector(-8, -8, -8),
-		maxs = Vector(8, 8, 8),
-		mask = MASK_SOLID_BRUSHONLY
-	})
-	
-	local view = {
-		origin = tr.HitPos + tr.HitNormal * 4,
-		angles = camAngles,
-		fov = fov,
-		drawviewer = true
-	}
-	return view
-end)
+include("pikmin_camera.lua")
 
 hook.Add("UpdateAnimation", "PikminAlwaysLookStraight", function(ply, velocity, maxseqgroundspeed)
 	if not IsValid(ply) or ply:GetNWBool("ispikmin") then return end
@@ -776,13 +711,10 @@ local function DrawCarryOverlay(ent)
 	local _, max = ent:WorldSpaceAABB()
 	
 	local ply = LocalPlayer()
-	local ang = ply:EyeAngles()
-	ang:RotateAroundAxis(ply:GetForward(), 270)
-	ang:RotateAroundAxis(ply:GetRight(), -180)
-	ang:RotateAroundAxis(ply:GetUp(), 90)
-	ang = Angle(0, ang.y, ang.r)
-	
-	local scale = math.min(0.7, pos:Distance(ply:GetPos()) / 256)
+	-- Billboard against the rendered view, even while aiming off-axis.
+	local view=EyeAngles()
+	local ang=Angle(0,view.y-90,90-view.p)
+	local scale=math.Clamp(pos:Distance(EyePos())/256,0.25,0.7)
 	pos = Vector(pos.x, pos.y, max.z + 60 * scale)
 	
 	cam.Start3D2D(pos, ang, scale)
@@ -813,7 +745,9 @@ local carryProps, carryPropCount, nextCarryScan = {}, 0, 0
 
 local function RefreshCarryProps()
 	local n = 0
-	for _, ent in ipairs(ents.FindByClass("prop_physics")) do
+	local props=ents.FindByClass("prop_physics")
+	table.Add(props,ents.FindByClass("prop_ragdoll"))
+	for _, ent in ipairs(props) do
 		if IsValid(ent) and (ent:GetNWBool("iscarry") or (PikiCarryDict and PikiCarryDict[ent:GetModel()])) then
 			n = n + 1
 			carryProps[n] = ent

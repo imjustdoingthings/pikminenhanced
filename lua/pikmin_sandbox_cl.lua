@@ -72,7 +72,8 @@ hook.Add("PopulateToolMenu","PikiToolMenu",function()
 		panel:ControlHelp("Adjusts the squad layout shape. The one most accurate to Pikmin itself is the Wedge.")
 		
 		local cambox = panel:CheckBox("Enable Thirdperson Camera", "pikmin_camera")
-		panel:ControlHelp("Enables the thirdperson Pikmin camera view. This mimics how we see Olimar in the Pikmin games.")
+		panel:ControlHelp("Aim independently with the Olimar cursor. Bind +pikmin_camera_center to recenter, or hold it and strafe to orbit.")
+		panel:ControlHelp("Tap +pikmin_camera_zoom to cycle distances. Hold for one second for a close view. Use pikmin_camera_birds_cycle to switch between behind and overhead.")
 		
 		local pikiSettingsBtn = panel:Button("Pikmin Settings", "")
 		function pikiSettingsBtn:DoClick()
