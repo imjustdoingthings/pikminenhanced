@@ -75,10 +75,8 @@ end
 
 -- SequenceDuration expects a numeric sequence id, not a name
 local function PikSeqDur(self, mdl, anim)
-	if self.P1 then
-		local id = mdl:LookupSequence(anim)
-		if id and id >= 0 then return mdl:SequenceDuration(id) end
-	end
+	local id = mdl:LookupSequence(anim)
+	if id and id >= 0 then return mdl:SequenceDuration(id) end
 	return mdl:SequenceDuration(anim)
 end
 
@@ -1088,8 +1086,9 @@ function ENT:Think()
 		local mdl = self.PikMdl
 		if IsValid(mdl) then
 			if self.IdleAnimState == "playing" then
-				-- end non-looping idle clips at the last frame
-				local clipDone = self.P1 and not self.IdleAnimIsBackward and self.IdleAnimStart and (CTime - self.IdleAnimStart) > 0.25 and mdl:GetCycle() >= 0.97
+				-- end non-looping idle clips at the last frame (sit clips pause mid-way)
+				local clipDone = not self.IdleAnimIsBackward and not self.IdleAnimSitMidDone and not IsSitAnim(self.IdleAnimCurrent or "")
+					and self.IdleAnimStart and (CTime - self.IdleAnimStart) > 0.25 and mdl:GetCycle() >= 0.97
 				if clipDone or CTime >= (self.IdleAnimEnd or 0) then
 					-- lookback animations need to play both forward and then backwards
 					if IsLookbackAnim(self.IdleAnimCurrent or "") and not self.IdleAnimIsBackward then
