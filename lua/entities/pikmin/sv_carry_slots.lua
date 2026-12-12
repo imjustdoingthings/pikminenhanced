@@ -11,24 +11,36 @@ function ENT:FreeCarrySlot()
 		obj.PikRing.slots[i]=nil
 		if not next(obj.PikRing.slots) then obj.PikRing=nil end
 	end
-	self.SlotObject,self.CarrySlot,self.SlotBest,self.SlotDeadline=nil,nil,nil,nil
+	self.SlotObject,self.CarrySlot,self.SlotBest,self.SlotDeadline,self.SlotOrbiting=nil,nil,nil,nil,nil
 end
 
 local function geometry(obj,n,pos)
-	local lo,hi=obj:WorldSpaceAABB()
-	local center=(lo+hi)*0.5
-	center.z=lo.z
-	-- Include foot clearance and leave room for a full complement on small props.
-	local radius=math.max((hi.x-lo.x)*0.5+8,(hi.y-lo.y)*0.5+8,12,n*12/tau)
-	-- Rigid carcass props are box-shaped, so derive the ring radius from the
-	-- local footprint instead of world AABB extents (independent of yaw).
+	local center,base,radius,rx,ry
 	if obj.PikminCarcassPrepared and obj:GetClass()=="prop_physics" then
+		-- Fit the carry ring tightly around box-shaped carcasses using their local footprint.
 		local a,b=obj:OBBMins(),obj:OBBMaxs()
-		radius=math.max(n*12/tau,(b-a):Length2D()*0.5+12)
+		base=Vector((a.x+b.x)*0.5,(a.y+b.y)*0.5,a.z)
+		center=obj:LocalToWorld(base)
+		local hx,hy=(b.x-a.x)*0.5,(b.y-a.y)*0.5
+		local pad=math.max(10,(n*12-4*(hx+hy))/8)
+		rx,ry=hx+pad,hy+pad
+	else
+		local lo,hi=obj:WorldSpaceAABB()
+		center=(lo+hi)*0.5
+		center.z=lo.z
+		base=obj:WorldToLocal(center)
+		-- Include foot clearance and leave room for a full complement on small props.
+		radius=math.max((hi.x-lo.x)*0.5+8,(hi.y-lo.y)*0.5+8,12,n*12/tau)
 	end
 	local delta=pos-center
-	return {slots={},n=n,radius=radius,base=obj:WorldToLocal(center),
+	return {slots={},n=n,radius=radius,rx=rx,ry=ry,base=base,
 		phase=math.atan2(delta.y,delta.x)-math.rad(obj:GetAngles().y)}
+end
+
+local function ringRadius(ring,angle,obj)
+	if not ring.rx then return ring.radius end
+	local localAng=angle-math.rad(obj:GetAngles().y)
+	return 1/math.max(math.abs(math.cos(localAng))/ring.rx,math.abs(math.sin(localAng))/ring.ry)
 end
 
 local function claim(ring,obj,pos,center,angle)
@@ -97,19 +109,30 @@ function ENT:ApproachCarrySlot(obj,pos,now)
 	end
 	local center=obj:LocalToWorld(ring.base)
 	local angle=ring.phase+math.rad(obj:GetAngles().y)+tau*i/ring.n
-	local function point(a,r)
+	local function point(a,extra)
+		local r=ringRadius(ring,a,obj)+(extra or 0)
 		return center+Vector(math.cos(a)*r,math.sin(a)*r,1-self:OBBMins().z)
 	end
-	local goal=point(angle,ring.radius)
+	local goal=point(angle)
 	local d=goal-pos
 	local dist=d:Length()
-	if not self.SlotBest or dist<self.SlotBest-3 then
-		self.SlotBest,self.SlotDeadline=dist,now+3
+	local here=math.atan2(pos.y-center.y,pos.x-center.x)
+	local delta=math.atan2(math.sin(angle-here),math.cos(angle-here))
+	local rHere=ringRadius(ring,here,obj)
+	local arc=math.acos(math.min(1,rHere/math.max(1,(pos-center):Length2D())))
+	local bend=math.min(0.38,math.acos(rHere/(rHere+8)))
+	local orbiting=math.abs(delta)>arc+bend
+	-- Track angle while circling wide carcasses so far-side slots don't time out.
+	if self.SlotOrbiting~=orbiting then self.SlotOrbiting,self.SlotBest=orbiting,nil end
+	local prog=orbiting and math.abs(delta)*100 or dist
+	local step=orbiting and 2 or 3
+	if not self.SlotBest or prog<self.SlotBest-step then
+		self.SlotBest,self.SlotDeadline=prog,now+4
 	elseif now>self.SlotDeadline then
 		self:Drop()
 		return
 	end
-	if d.x*d.x+d.y*d.y<=12^2 and math.abs(d.z)<32 then
+	if d.x*d.x+d.y*d.y<=16^2 and math.abs(d.z)<32 then
 		-- Require clear space for the last short step, even on non-touching ragdolls.
 		local mins=self:OBBMins()
 		if obj.PikminCarcassPrepared then
@@ -130,12 +153,8 @@ function ENT:ApproachCarrySlot(obj,pos,now)
 		end
 	end
 	-- Follow a tangent until a direct approach would clear the payload.
-	local here=math.atan2(pos.y-center.y,pos.x-center.x)
-	local delta=math.atan2(math.sin(angle-here),math.cos(angle-here))
-	local arc=math.acos(math.min(1,ring.radius/math.max(1,(pos-center):Length2D())))
-	local bend=math.min(0.38,math.acos(ring.radius/(ring.radius+8)))
-	if math.abs(delta)>arc+bend then
-		return point(here+(delta<0 and -1 or 1)*(arc+bend),ring.radius+10)
+	if orbiting then
+		return point(here+(delta<0 and -1 or 1)*(arc+bend),10)
 	end
 	return goal
 end

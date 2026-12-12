@@ -352,8 +352,7 @@ function ENT:OnKilled()
 		local carcass = ents.Create("prop_physics")
 		if IsValid(carcass) then
 			carcass:SetModel(self.CarcassModel or self:GetModel())
-			-- Seat the baked collision hull on the same floor as the final frame.
-			carcass:SetPos(self:GetPos() - Vector(0, 0, 1.5741))
+			carcass:SetPos(self:GetPos())
 			carcass:SetAngles(self:GetAngles())
 			self:SetNotSolid(true)
 			carcass:Spawn()

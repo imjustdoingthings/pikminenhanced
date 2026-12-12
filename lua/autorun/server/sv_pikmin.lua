@@ -825,10 +825,33 @@ timer.Create("PikminNPCTargetForceUpdate", 0.25, 0, function()
 	end
 end)
 
+local CARCASS_BOXES = {
+	["models/pikmin/enemies/bulborb_dead.mdl"] = { Vector(24, -62, 0), Vector(235, 62, 114) },
+	["models/pikmin/enemies/dwarf_bulborb_dead.mdl"] = { Vector(-30, -20, 0), Vector(43, 24, 39) },
+	["models/pikmin/enemies/bulborb_larva_dead.mdl"] = { Vector(-28, -20, 0), Vector(25, 20, 10) },
+}
+
+-- Replace misaligned collision hulls on older carcass props with a flat box matching the visible body.
+local function InitCarcassBox(ent)
+	local box = CARCASS_BOXES[ent:GetModel()]
+	if not box then return end
+	local mn, mx = box[1], box[2]
+	ent:PhysicsInitConvex({
+		Vector(mn.x, mn.y, mn.z), Vector(mn.x, mn.y, mx.z),
+		Vector(mn.x, mx.y, mn.z), Vector(mn.x, mx.y, mx.z),
+		Vector(mx.x, mn.y, mn.z), Vector(mx.x, mn.y, mx.z),
+		Vector(mx.x, mx.y, mn.z), Vector(mx.x, mx.y, mx.z),
+	}, "flesh")
+	ent:SetMoveType(MOVETYPE_VPHYSICS)
+	ent:SetSolid(SOLID_VPHYSICS)
+	ent:SetCollisionBounds(mn, mx)
+end
+
 --// carry property persistence
 duplicator.RegisterEntityModifier("PikminCarry", function(ply, ent, data)
 	if not IsValid(ent) then return end
 	if data.iscarry then
+		InitCarcassBox(ent)
 		ent.DidWeight = true
 		ent.IsCarry = true
 		ent.CarryOnion = data.carryOnion or ent.CarryOnion
@@ -888,6 +911,7 @@ function PikminPrepareCarcass(ragdoll, weight, maxCarriers, sprouts)
 		ragdoll:ResetSequence(0)
 		ragdoll:SetCycle(0)
 		ragdoll:SetPlaybackRate(0)
+		InitCarcassBox(ragdoll)
 	end
 	ragdoll.CarryOnion = true
 	ragdoll:SetNotSolid(false)

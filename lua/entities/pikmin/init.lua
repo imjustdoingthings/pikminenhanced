@@ -869,7 +869,7 @@ function ENT:Think()
 		if not IsValid(self.CarryObject) then
 			self:StopCarrying()
 		else
-			if not self.CarryObject.PikMove then targetPos = pos end
+			if not (self.CarryObject.PikMove and self.CarryObject.CarryPath) then targetPos = pos end
 			if not IsValid(self.CarryWeld) or self.CarryObject.PikIgnore or not self.CarryObject.IsCarry or not self.CarryObject.CarryD or math.abs(self:GetAngles()[3]) >= 75 then self:Drop() end
 			if self.CarryObject and self.CarryObject.CarryPath and self.CarryObject.PikMove then
 				local pid = self.CarryObject.CarryPID
