@@ -1,0 +1,11 @@
+"VertexLitGeneric"
+{
+ "$basetexture" "models/pikmin/enemies/titan_dweevil/shell"
+ "$alphatest" "1"
+ "$alphatestreference" "0.0"
+ "$allowalphatocoverage" "1"
+ "$color2" "[0.235 0.549 0.471]"
+ "$envmap" "env_cubemap"
+ "$envmaptint" "[0.17 0.17 0.17]"
+ "$nocull" "1"
+}

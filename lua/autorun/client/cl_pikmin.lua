@@ -789,6 +789,9 @@ local cv_bossmusic_debug = CreateClientConVar("pik_bossmusic_debug", "0", false,
 -- chain straight into their loop when they finish.
 local BOSS_MUSIC_DIR = "sound/pikmin/music/"
 local BOSS_BEAT = 60 / 156
+local TITAN = "pikmin_titan_dweevil"
+local TITAN_BEAT = 60 / 163
+-- parts with a "boss" field belong to that boss's own theme and are only used for it
 local BOSS_PARTS = {
 	intro       = { file = "boss_intro",       len = 8.47,     layers = true, next = "main_loop" },
 	main_pre    = { file = "boss_main_pre",    len = 1.93,     layers = true, next = "main_loop" },
@@ -803,13 +806,44 @@ local BOSS_PARTS = {
 	hit_attack3 = { file = "boss_hit_attack3", len = 3.85249,  layers = true, next = "main_loop", nextOffset = 46.15249 * 9600 / 14400 },
 	hit_attack4 = { file = "boss_hit_attack4", len = 3.85249,  layers = true, next = "main_loop", nextOffset = 46.15249 * 9600 / 14400 },
 	hit_flick   = { file = "boss_hit_flick",   len = 3.85249,  layers = true, next = "main_loop", nextOffset = 46.15249 * 9600 / 14400 },
-	ww_pre      = { file = "boss_ww_pre",     len = 5.00748,  layers = true, next = "ww_loop" },
-	ww_loop     = { file = "boss_ww_loop",    len = 30.77,    layers = true, loop = true },
-	ww_flick    = { file = "boss_ww_flick",   len = 3.85249,  layers = true, next = "ww_loop" },
+	ww_pre      = { file = "boss_ww_pre",     len = 5.00748,  layers = true, next = "ww_loop", boss = "pikmin_waterwraith" },
+	ww_loop     = { file = "boss_ww_loop",    len = 30.77,    layers = true, loop = true, boss = "pikmin_waterwraith" },
+	ww_flick    = { file = "boss_ww_flick",   len = 3.85249,  layers = true, next = "ww_loop", boss = "pikmin_waterwraith" },
+	-- Titan Dweevil theme (163 BPM): one section per weapon count, attack prep,
+	-- one per attack, the no-weapons flick sting (runs into the no-weapons loop), and the defeat jingle
+	ti_w4_pre     = { file = "boss_ti_w4_pre",        len = 5.89748,  next = "ti_w4_loop", nextOffset = 5.89, boss = TITAN, beat = TITAN_BEAT },
+	ti_w4_loop    = { file = "boss_ti_w4_loop",       len = 49.32499, loop = true, boss = TITAN, beat = TITAN_BEAT },
+	ti_w3_pre     = { file = "boss_ti_w3_pre",        len = 7.37,     next = "ti_w3_loop", nextOffset = 7.36249, boss = TITAN, beat = TITAN_BEAT },
+	ti_w3_loop    = { file = "boss_ti_w3_loop",       len = 49.32499, loop = true, boss = TITAN, beat = TITAN_BEAT },
+	ti_w2_pre     = { file = "boss_ti_w2_pre",        len = 7.37,     next = "ti_w2_loop", nextOffset = 7.36249, boss = TITAN, beat = TITAN_BEAT },
+	ti_w2_loop    = { file = "boss_ti_w2_loop",       len = 49.32499, loop = true, boss = TITAN, beat = TITAN_BEAT },
+	ti_w1_pre     = { file = "boss_ti_w1_pre",        len = 4.42499,  next = "ti_w1_loop", nextOffset = 4.41751, boss = TITAN, beat = TITAN_BEAT },
+	ti_w1_loop    = { file = "boss_ti_w1_loop",       len = 49.32499, loop = true, boss = TITAN, beat = TITAN_BEAT },
+	ti_w0_pre     = { file = "boss_ti_w0_pre",        len = 4.79249,  layers = true, next = "ti_w0_loop", nextOffset = 4.41751, boss = TITAN, beat = TITAN_BEAT },
+	ti_w0_loop    = { file = "boss_ti_w0_loop",       len = 35.33751, layers = true, loop = true, boss = TITAN, beat = TITAN_BEAT },
+	ti_prep_pre   = { file = "boss_ti_prep_pre",      len = 3.32,     next = "ti_prep_loop", nextOffset = 0, boss = TITAN, beat = TITAN_BEAT },
+	ti_prep_loop  = { file = "boss_ti_prep_loop",     len = 2.94499,  loop = true, boss = TITAN, beat = TITAN_BEAT },
+	ti_fire_pre   = { file = "boss_ti_fire_pre",      len = 9.21,     next = "ti_fire_loop", nextOffset = 0, boss = TITAN, beat = TITAN_BEAT },
+	ti_fire_loop  = { file = "boss_ti_fire_loop",     len = 8.83499,  loop = true, boss = TITAN, beat = TITAN_BEAT },
+	ti_gas_pre    = { file = "boss_ti_gas_pre",       len = 5.89748,  next = "ti_gas_loop", nextOffset = 0, boss = TITAN, beat = TITAN_BEAT },
+	ti_gas_loop   = { file = "boss_ti_gas_loop",      len = 5.52,     loop = true, boss = TITAN, beat = TITAN_BEAT },
+	ti_water_pre  = { file = "boss_ti_water_pre",     len = 6.63249,  next = "ti_water_loop", nextOffset = 0, boss = TITAN, beat = TITAN_BEAT },
+	ti_water_loop = { file = "boss_ti_water_loop",    len = 6.62751,  loop = true, boss = TITAN, beat = TITAN_BEAT },
+	ti_elec_pre   = { file = "boss_ti_elec_pre",      len = 7.00249,  next = "ti_elec_loop", nextOffset = 0, boss = TITAN, beat = TITAN_BEAT },
+	ti_elec_loop  = { file = "boss_ti_elec_loop",     len = 6.62499,  loop = true, boss = TITAN, beat = TITAN_BEAT },
+	ti_flick      = { file = "boss_ti_flick",         len = 9.57748,  layers = true, next = "ti_w0_loop", nextOffset = 7.36249, boss = TITAN, beat = TITAN_BEAT },
+	ti_defeated   = { file = "boss_ti_defeated",      len = 4.50381,  boss = TITAN, beat = TITAN_BEAT },
 	defeated    = { file = "boss_defeated",    len = 6.85442 },
 }
 local BOSS_SECTION_OF = {
 	ww_pre = "ww", ww_loop = "ww", ww_flick = "ww",
+	ti_w4_pre = "ti_w4", ti_w4_loop = "ti_w4", ti_w3_pre = "ti_w3", ti_w3_loop = "ti_w3",
+	ti_w2_pre = "ti_w2", ti_w2_loop = "ti_w2", ti_w1_pre = "ti_w1", ti_w1_loop = "ti_w1",
+	ti_w0_pre = "ti_w0", ti_w0_loop = "ti_w0", ti_flick = "ti_w0",
+	ti_prep_pre = "ti_prep", ti_prep_loop = "ti_prep",
+	ti_fire_pre = "ti_fire", ti_fire_loop = "ti_fire", ti_gas_pre = "ti_gas", ti_gas_loop = "ti_gas",
+	ti_water_pre = "ti_water", ti_water_loop = "ti_water", ti_elec_pre = "ti_elec", ti_elec_loop = "ti_elec",
+	ti_defeated = "ti_defeated",
 	intro = "main", main_pre = "main", main_loop = "main",
 	prep_pre = "prep", prep_loop = "prep",
 	attack_pre = "attack", attack_loop = "attack",
@@ -817,6 +851,30 @@ local BOSS_SECTION_OF = {
 	defeated = "defeated",
 }
 local BOSS_SECTION_START = { ww = "ww_pre", intro = "intro", main = "main_pre", prep = "prep_pre", attack = "attack_pre", defeated = "defeated" }
+BOSS_SECTION_START.ti_w4, BOSS_SECTION_START.ti_w3 = "ti_w4_pre", "ti_w3_pre"
+BOSS_SECTION_START.ti_w2, BOSS_SECTION_START.ti_w1, BOSS_SECTION_START.ti_w0 = "ti_w2_pre", "ti_w1_pre", "ti_w0_pre"
+BOSS_SECTION_START.ti_prep, BOSS_SECTION_START.ti_fire, BOSS_SECTION_START.ti_gas = "ti_prep_pre", "ti_fire_pre", "ti_gas_pre"
+BOSS_SECTION_START.ti_water, BOSS_SECTION_START.ti_elec = "ti_water_pre", "ti_elec_pre"
+BOSS_SECTION_START.ti_defeated = "ti_defeated"
+
+-- Titan Dweevil theme transitions: starts in the section matching how many
+-- weapons are still attached, switches to prep/element sections on attack,
+-- then returns to the current weapon count when the attack finishes
+local TITAN_WEAPON_SECTIONS = { [0] = "ti_w0", "ti_w1", "ti_w2", "ti_w3", "ti_w4" }
+local TITAN_ATTACK_SECTIONS = { "ti_elec", "ti_fire", "ti_gas", "ti_water" } -- AttackIndex ELEC/FIRE/GAS/WATER
+
+local function TitanSection(ent, state)
+	if state == "prep" then return "ti_prep" end
+	if state == "attack" then
+		return TITAN_ATTACK_SECTIONS[ent.GetAttackIndex and ent:GetAttackIndex() or 0] or "ti_fire"
+	end
+	local held = ent.GetHeld and ent:GetHeld() or 0
+	local count = 0
+	for k = 0, 3 do
+		if bit.band(held, bit.lshift(1, k)) ~= 0 then count = count + 1 end
+	end
+	return TITAN_WEAPON_SECTIONS[count]
+end
 
 -- distance falloff and fade timings
 local BOSS_MAX_DIST = 1700
@@ -933,9 +991,9 @@ local function BossLoadChannel(name)
 	return nil
 end
 
-local function BossPreloadAll(waterwraith)
-	for name, part in pairs(BOSS_PARTS) do
-		if waterwraith or BOSS_SECTION_OF[name] ~= "ww" then
+local function BossPreloadAll(class)
+	for _, part in pairs(BOSS_PARTS) do
+		if not part.boss or part.boss == class then
 			BossLoadChannel(part.file)
 			if part.layers then
 				BossLoadChannel(part.file .. "_pikmin")
@@ -1035,7 +1093,7 @@ end
 
 local function BossBeatIndex(inst)
 	if not inst or not IsValid(inst.base) then return 0 end
-	return math.floor(inst.base:GetTime() / BOSS_BEAT)
+	return math.floor(inst.base:GetTime() / (inst.part.beat or BOSS_BEAT))
 end
 
 -- follow the nearest active (or just defeated) boss
@@ -1048,7 +1106,7 @@ local function BossScan()
 	local defeated = nil
 	for _, ent in ents.Iterator() do
 		if ent.PikminBoss and IsValid(ent) then
-			BossPreloadAll(ent:GetClass() == "pikmin_waterwraith")
+			BossPreloadAll(ent:GetClass())
 			local dist = eye:Distance(ent:GetPos())
 			if ent:GetNWBool("PikminBossActive", false) then
 				local state = ent:GetNWString("PikminBossMusicState", "")
@@ -1067,8 +1125,9 @@ local function BossScan()
 	end
 
 	if defeated and (bossCurrent or best) then
-		bossDefeatUntil = CurTime() + BOSS_PARTS.defeated.len + 0.5
-		bossTarget.section = "defeated"
+		local defeatPart = defeated:GetClass() == TITAN and "ti_defeated" or "defeated"
+		bossDefeatUntil = CurTime() + BOSS_PARTS[defeatPart].len + 0.5
+		bossTarget.section = BOSS_SECTION_OF[defeatPart]
 		bossTarget.master = 1
 		bossTarget.pikmin = 0
 		bossTarget.excite = 0
@@ -1091,8 +1150,15 @@ local function BossScan()
 		master = 0
 	end
 
+	local titan = best:GetClass() == TITAN
 	local section = bestState
-	if section == "intro" then
+	if titan then
+		-- the Titan has no intro: its theme starts in the weapon-count section
+		section = TitanSection(best, bestState)
+		bossIntroUsed[best] = true
+		-- attack sections arm the shake-off sting
+		if bestState == "attack" then bossHasReset[best] = true end
+	elseif section == "intro" then
 		-- only play the intro when the boss first wakes up in range
 		if bossIntroUsed[best] or master <= 0 then
 			bossIntroUsed[best] = true
@@ -1112,7 +1178,13 @@ local function BossScan()
 		bossJumpSeen[best] = jumpId
 		local to = best:GetNWString("PikminBossMusicJumpTo", "attack")
 		local part, avoid
-		if to == "ww_flick" then
+		if titan then
+			-- only play the flick sting if an attack section ran first; treasure drops
+			-- just update the weapon count section
+			if to == "flick" and bossHasReset[best] then
+				part, avoid = "ti_flick", 90 / 60
+			end
+		elseif to == "ww_flick" then
 			part, avoid = "ww_flick", 90 / 60
 		elseif to == "attack" then
 			bossAttackMix = bossAttackMix % #BOSS_ATTACK_MIXES + 1

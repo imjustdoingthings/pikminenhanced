@@ -1,0 +1,5 @@
+"VertexLitGeneric"
+{
+ "$basetexture" "models/pikmin/enemies/titan_dweevil/misc"
+ "$color2" "[1.6 1.6 1.6]"
+}

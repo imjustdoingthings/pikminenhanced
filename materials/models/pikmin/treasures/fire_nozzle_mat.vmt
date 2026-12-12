@@ -1,0 +1,7 @@
+"VertexLitGeneric"
+{
+ "$basetexture" "models/pikmin/treasures/fire_nozzle"
+ "$color2" "[1.000 1.000 1.150]"
+ "$envmap" "env_cubemap"
+ "$envmaptint" "[0.30 0.30 0.30]"
+}

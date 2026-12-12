@@ -1,0 +1,7 @@
+"VertexLitGeneric"
+{
+ "$basetexture" "models/pikmin/treasures/elec_fin"
+ "$color2" "[1.000 1.000 1.000]"
+ "$alphatest" "1"
+ "$nocull" "1"
+}

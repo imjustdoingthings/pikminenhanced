@@ -1,0 +1,5 @@
+"VertexLitGeneric"
+{
+ "$basetexture" "models/pikmin/treasures/louie_body"
+ "$color2" "[1.600 1.600 1.600]"
+}

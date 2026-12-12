@@ -1,0 +1,5 @@
+"UnlitGeneric"
+{
+ "$basetexture" "models/pikmin/enemies/titan_dweevil/white"
+ "$color2" "[0.247 0.565 0.196]"
+}

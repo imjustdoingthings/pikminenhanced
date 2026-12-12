@@ -1,0 +1,7 @@
+"VertexLitGeneric"
+{
+ "$basetexture" "models/pikmin/treasures/gas_body"
+ "$color2" "[1.000 1.000 1.000]"
+ "$envmap" "env_cubemap"
+ "$envmaptint" "[0.20 0.20 0.20]"
+}

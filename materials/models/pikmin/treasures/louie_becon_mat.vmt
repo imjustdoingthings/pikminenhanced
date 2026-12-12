@@ -1,0 +1,7 @@
+"UnlitGeneric"
+{
+ "$basetexture" "models/pikmin/treasures/louie_becon"
+ "$translucent" "1"
+ "$additive" "1"
+ "$nocull" "1"
+}
