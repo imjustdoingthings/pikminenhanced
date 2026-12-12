@@ -1088,7 +1088,9 @@ function ENT:Think()
 		local mdl = self.PikMdl
 		if IsValid(mdl) then
 			if self.IdleAnimState == "playing" then
-				if CTime >= (self.IdleAnimEnd or 0) then
+				-- end non-looping idle clips at the last frame
+				local clipDone = self.P1 and not self.IdleAnimIsBackward and self.IdleAnimStart and (CTime - self.IdleAnimStart) > 0.25 and mdl:GetCycle() >= 0.97
+				if clipDone or CTime >= (self.IdleAnimEnd or 0) then
 					-- lookback animations need to play both forward and then backwards
 					if IsLookbackAnim(self.IdleAnimCurrent or "") and not self.IdleAnimIsBackward then
 						self.IdleAnimIsBackward = true
@@ -1259,6 +1261,7 @@ function ENT:Think()
 						self.IdleAnimState = "playing"
 						self.IdleAnimEnd = CTime + (seqDur / 0.85)
 					end
+					self.IdleAnimStart = CTime
 					
 					-- Set NextIdleAnimCheck to  after the animation finishes plus a cooldown
 					self.NextIdleAnimCheck = self.IdleAnimEnd + math.random(6, 15)
