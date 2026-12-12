@@ -28,7 +28,7 @@ function ENT:Initialize()
 		end
 	end
 	self.Color = self.Color or 1
-	self.Level = 0
+	self.Level = self.StartLevel or 0 -- spawn windows can plant bud/flower sprouts
 	self.NextBloom = CurTime()+math.random(6,10)
 	self:SetSolid(SOLID_VPHYSICS)
 	self:SetModel(ColorCollideTable[self.Color])

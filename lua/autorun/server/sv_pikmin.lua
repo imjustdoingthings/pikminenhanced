@@ -103,53 +103,6 @@ function PikminCreateServer(ply,args)
 	return ent
 end
 
--- Spawn a Pikmin 1 pikmin at the crosshair
-function PikminCreateP1(ply, kind, tr)
-	if cvars.Bool("pik_admin") and IsValid(ply) and not ply:IsAdmin() then
-		ply:ChatPrint("Pikmin spawning is restricted to admins!")
-		return
-	end
-	local color = P1SpawnKinds[kind]
-	if not color then return end
-	tr = tr or util.QuickTrace(ply:GetShootPos(), ply:GetAimVector() * 400, ply)
-	local pos = (tr.Hit and tr.HitPos or (ply:GetShootPos() + ply:GetAimVector() * 200)) + vector_up * 30
-	local ent = PikminCreateServer(ply, {color = color, level = 0, pos = pos, p1 = true})
-	if IsValid(ent) then
-		ent:EmitSound(PikiSnd(PikiSoundPluck[math.random(1, #PikiSoundPluck)], true))
-		undo.Create("#pikmin_p1_" .. kind)
-			undo.AddEntity(ent)
-			undo.SetPlayer(ply)
-		undo.Finish()
-	end
-	return ent
-end
-
--- Plant a Pikmin 1 sprout at the crosshair
-function PikminCreateSproutP1(ply, kind, tr)
-	if cvars.Bool("pik_admin") and IsValid(ply) and not ply:IsAdmin() then
-		ply:ChatPrint("Pikmin spawning is restricted to admins!")
-		return
-	end
-	local color = P1SpawnKinds[kind]
-	if not color then return end
-	if PikminCount + PikminSproutCount >= PikiMaxField then return end
-	tr = tr or util.QuickTrace(ply:GetShootPos(), ply:GetAimVector() * 10000, ents.GetAll())
-	if not (tr.Hit and tr.HitPos) then return end
-	local ent = ents.Create("pikmin_sprout")
-	ent.Color = color
-	ent.P1 = true
-	ent.Planted = true
-	ent:SetPos(tr.HitPos + tr.HitNormal * -12)
-	ent:SetAngles(Angle(0, (ent:GetPos() - ply:GetPos()):Angle().y, 0))
-	ent:Spawn()
-	ent:Activate()
-	undo.Create("#pikmin_p1_sprout_" .. kind)
-		undo.AddEntity(ent)
-		undo.SetPlayer(ply)
-	undo.Finish()
-	return ent
-end
-
 function PikminCreateSproutServer(onion,pos,color,p1)
 	if PikminCount+PikminSproutCount >= PikiMaxField then return false end
 	local ent = ents.Create("pikmin_sprout")
@@ -438,9 +391,122 @@ local function PikiOnionReset(ply,cmd,args)
 	end
 end
 
+-- Pikmin 1 spawn window commands
+local P1RandomKinds = {"red", "yellow", "blue"}
+local P1Levels = {leaf = 0, bud = 1, flower = 2}
+
+local function P1PickKind(kind, allowPuffmin)
+	if kind == "random" then return P1RandomKinds[math.random(#P1RandomKinds)] end
+	if kind == "puffmin" then return allowPuffmin and kind or nil end
+	if P1SpawnKinds[kind] then return kind end
+end
+
+function PikminCreateP1Cmd(ply, cmd, args)
+	if not IsValid(ply) then return end
+	if cvars.Bool("pik_admin") and not ply:IsAdmin() then
+		ply:ChatPrint("Pikmin spawning is restricted to admins!")
+		return
+	end
+	if not args[1] or not (args[1] == "random" or args[1] == "puffmin" or P1SpawnKinds[args[1]]) then return end
+	local level = P1Levels[args[2]] or 0
+	local qty = math.Clamp(math.floor(tonumber(args[3]) or 1), 1, 100)
+
+	ply.PikminSpawnCooldown = ply.PikminSpawnCooldown or 0
+	if CurTime() < ply.PikminSpawnCooldown then return end
+	ply.PikminSpawnCooldown = CurTime() + (qty * 0.005)
+
+	if qty > 1 then undo.Create("Pikmin ("..qty..")") end
+
+	local currentPikminCount = PikminCount + PikminSproutCount
+	local tr = util.QuickTrace(ply:GetShootPos(), ply:GetAimVector() * 400, ply)
+	local spawnBase = tr.Hit and tr.HitPos or (ply:GetShootPos() + ply:GetAimVector() * 200)
+
+	local firstEnt, firstKind = nil, nil
+	for i = 1, qty do
+		local kind = P1PickKind(args[1], true)
+		local angle = i * 2.39996
+		local radius = math.sqrt(i) * 25
+		local offset = Vector(math.cos(angle) * radius, math.sin(angle) * radius, 0)
+		local ent
+		if kind == "puffmin" then
+			-- Puffmin is its own nextbot and doesn't count toward the Pikmin cap
+			ent = ents.Create("pikmin_p1_puffmin")
+			if IsValid(ent) then
+				ent:SetPos(spawnBase + offset + vector_up * 2)
+				ent:SetAngles(Angle(0, ply:EyeAngles().y, 0))
+				ent:Spawn()
+			end
+		else
+			if currentPikminCount >= PikiMaxField then break end
+			currentPikminCount = currentPikminCount + 1
+			ent = PikminCreateServer(ply, {color = P1SpawnKinds[kind], level = level, p1 = true,
+				pos = spawnBase + offset + vector_up * math.Rand(20, 60)})
+		end
+
+		if IsValid(ent) then
+			if not firstEnt then firstEnt, firstKind = ent, kind end
+			if qty == 1 then undo.Create("#pikminf" .. (kind == "puffmin" and 9 or P1SpawnKinds[kind])) end
+			undo.AddEntity(ent)
+		end
+	end
+
+	if IsValid(firstEnt) then
+		firstEnt:EmitSound(PikiSnd(firstKind == "puffmin" and "pikmin/infected.wav" or GetPluckSound(), true))
+	end
+	undo.SetPlayer(ply)
+	undo.Finish()
+end
+
+function PikminCreateSproutP1Cmd(ply, cmd, args)
+	if not IsValid(ply) then return end
+	if cvars.Bool("pik_admin") and not ply:IsAdmin() then
+		ply:ChatPrint("Pikmin spawning is restricted to admins!")
+		return
+	end
+	if not args[1] or not (args[1] == "random" or P1SpawnKinds[args[1]]) then return end
+	local tr = util.QuickTrace(ply:GetShootPos(), ply:GetAimVector() * 10000, ents.GetAll())
+	if not (tr.Hit and tr.HitPos) then return end
+	local level = P1Levels[args[2]] or 0
+	local qty = math.Clamp(math.floor(tonumber(args[3]) or 1), 1, 100)
+
+	ply.PikminSpawnCooldown = ply.PikminSpawnCooldown or 0
+	if CurTime() < ply.PikminSpawnCooldown then return end
+	ply.PikminSpawnCooldown = CurTime() + (qty * 0.005)
+
+	if qty > 1 then undo.Create("Pikmin Sprout ("..qty..")") end
+
+	local currentPikminCount = PikminCount + PikminSproutCount
+	for i = 1, qty do
+		if currentPikminCount >= PikiMaxField then break end
+		currentPikminCount = currentPikminCount + 1
+
+		local kind = P1PickKind(args[1], false)
+		local ent = ents.Create("pikmin_sprout")
+		ent.Color = P1SpawnKinds[kind]
+		ent.P1 = true
+		ent.Planted = true
+		ent.StartLevel = level
+		-- spread multiple sprouts in a spiral so they don't overlap
+		local angle = i * 2.39996
+		local radius = math.sqrt(i) * 20
+		local offset = qty == 1 and vector_origin or Vector(math.cos(angle) * radius, math.sin(angle) * radius, 0)
+		ent:SetPos(tr.HitPos + tr.HitNormal * -12 + offset)
+		ent:SetAngles(Angle(0, (ent:GetPos() - ply:GetPos()):Angle().y, 0))
+		ent:Spawn()
+		ent:Activate()
+
+		if qty == 1 then undo.Create("#pikminf" .. ent.Color) end
+		undo.AddEntity(ent)
+	end
+	undo.SetPlayer(ply)
+	undo.Finish()
+end
+
 --//Commands
 concommand.Add("pikmin_create",PikminCreate)
 concommand.Add("pikmin_creates",PikminCreateSprout)
+concommand.Add("pikmin_createp1",PikminCreateP1Cmd)
+concommand.Add("pikmin_createp1s",PikminCreateSproutP1Cmd)
 concommand.Add("pikmin_createo",PikminCreateOnion)
 concommand.Add("pikmin_createb",PikminCreateBud)
 concommand.Add("pikmin_createp",PikminPlayerFunc)

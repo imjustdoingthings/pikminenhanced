@@ -15,9 +15,13 @@ local function SpawnPikminMenu(ply, cmd, args)
 	local frame = vgui.Create("DFrame")
 	
 	local MenuType = tonumber(args[1]) or 0
+	-- 6 / 7: Pikmin 1 Pikmin / sprout spawn windows
+	local isP1 = MenuType == 6 or MenuType == 7
 	
 	if MenuType == 3 then
 		frame:SetSize((w * .4), (h * .275))
+	elseif isP1 then
+		frame:SetSize((w * .5), (h * .35))
 	else
 		frame:SetSize((w * .98), (h * .35))
 	end
@@ -37,8 +41,8 @@ local function SpawnPikminMenu(ply, cmd, args)
 	frame:SetTitle("#pikispawn")
 	if MenuType ~= 0 then frame:SetTitle("#pikispawn"..MenuType) end
 	
-	if MenuType <= 2 then
-		local piktbl = {
+	if MenuType <= 2 or isP1 then
+		local piktbl = isP1 and (MenuType == 7 and {"red", "yellow", "blue"} or {"red", "yellow", "blue", "puffmin"}) or {
 			"red",
 			"yellow",
 			"blue",
@@ -77,12 +81,14 @@ local function SpawnPikminMenu(ply, cmd, args)
 		local itemSpace = (W * 0.9) / #piktbl;
 		
 		local modelLookup = {bulbmin = "green", mushroom = "puffmin"}
+		local createCmd = MenuType == 6 and "pikmin_createp1" or MenuType == 7 and "pikmin_createp1s"
+			or ("pikmin_create" .. (MenuType == 1 and "s" or MenuType == 2 and "p" or ""))
 		for i = 1, #piktbl do //lets do this neatly...
 			local btn = vgui.Create("DModelPanel", frame);
 			btn:SetPos(((W * .05) + inc), (H * .15));
 			btn:SetWide(itemSpace * 0.95);
 			btn:SetTall((H * .55));
-			btn:SetModel("models/pikmin/pikmin_" .. (modelLookup[piktbl[i]] or piktbl[i]) .. "1.mdl");
+			btn:SetModel("models/pikmin/" .. (isP1 and "p1/" or "") .. "pikmin_" .. (modelLookup[piktbl[i]] or piktbl[i]) .. "1.mdl");
 			btn:SetLookAt(Vector(0, 0, 25));
 			btn:SetFOV(56);
 			btn:SetAmbientLight(Color(80, 80, 80));
@@ -92,7 +98,9 @@ local function SpawnPikminMenu(ply, cmd, args)
 			if piktbl[i] == "pink" then
 				btn.Entity:ResetSequence(btn.Entity:LookupSequence("idle"));
 			else
-				btn.Entity:ResetSequence(btn.Entity:LookupSequence("dismissed"));
+				local seq = btn.Entity:LookupSequence("dismissed")
+				if seq < 0 then seq = btn.Entity:LookupSequence("idle") end
+				btn.Entity:ResetSequence(seq);
 			end
 			function btn:LayoutEntity(ent)
 				self:RunAnimation();
@@ -101,7 +109,7 @@ local function SpawnPikminMenu(ply, cmd, args)
 				local _, mat = matCombo:GetSelected()
 				mat = mat or "leaf"
 				local qty = qtySlider and math.floor(qtySlider:GetValue()) or 1
-				RunConsoleCommand("pikmin_create" .. (MenuType == 1 and "s" or MenuType == 2 and "p" or ""), piktbl[i], mat, qty)
+				RunConsoleCommand(createCmd, piktbl[i], mat, qty)
 				if MenuType == 2 then frame:Close() end
 			end
 			inc = inc + itemSpace;
@@ -116,7 +124,7 @@ local function SpawnPikminMenu(ply, cmd, args)
 			local _, mat = matCombo:GetSelected()
 			mat = mat or "leaf"
 			local qty = qtySlider and math.floor(qtySlider:GetValue()) or 1
-			RunConsoleCommand("pikmin_create" .. (MenuType == 1 and "s" or MenuType == 2 and "p" or ""), "random", mat, qty)
+			RunConsoleCommand(createCmd, "random", mat, qty)
 			if MenuType == 2 then frame:Close() end
 		end
 	elseif MenuType == 3 then
