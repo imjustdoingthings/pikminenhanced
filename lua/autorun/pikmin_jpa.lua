@@ -440,6 +440,31 @@ local function drawQuad(mat, pos, normal, w, h, col, rot)
 	render.DrawQuadEasy(pos, normal, w, h, col, rot)
 end
 
+-- Grab a screen snapshot once per view when a distortion particle is drawn.
+local refractReady = false
+local function rippleMaterial(name)
+	if not render.UpdateRefractTexture then return end
+	local enabled = GetConVar("mat_refractenable")
+	if enabled and not enabled:GetBool() then return end
+	local mat = mats[name]
+	if not mat then
+		mat = CreateMaterial("pikjpa_" .. name, "Refract", {
+			["$normalmap"] = "effects/pikmin/jpa/" .. name,
+			["$refractamount"] = 0.01,
+			["$refracttint"] = "[1 1 1]",
+			["$translucent"] = 1,
+			["$nocull"] = 1,
+		})
+		mats[name] = mat
+	end
+	if mat:IsError() then return end
+	if not refractReady then
+		render.UpdateRefractTexture()
+		refractReady = true
+	end
+	return mat
+end
+
 local function scaleFade(esp, t, inValue, rate)
 	if t < esp.scaleInTiming then
 		return (1 - inValue) / math.max(esp.scaleInTiming, 1e-4) * t + inValue
@@ -482,7 +507,9 @@ function EM:Draw(eye)
 	local baseH = 25 * bsp.baseSize[2] * UNIT
 	local stripe = shape == "Stripe" or shape == "StripeCross"
 	local ps = self.particles
-	if stripe and #ps >= 2 then
+	if stripe then
+		-- Need at least two trail points to draw a segment.
+		if #ps < 2 then return end
 		local p0 = ps[1]
 		local prm = colorAt(bsp.colorPrmAnim, bsp.colorAnimMaxFrame, bsp.colorCalcIdxType, p0.age, p0.time or 0, 0, bsp.colorPrm)
 		local env = colorAt(bsp.colorEnvAnim, bsp.colorAnimMaxFrame, bsp.colorCalcIdxType, p0.age, p0.time or 0, 0, bsp.colorEnv)
@@ -518,7 +545,15 @@ function EM:Draw(eye)
 			local w, h = baseW * sx * p.scale, baseH * sy * p.scale
 			local toEye = eye - p.pos
 			toEye:Normalize()
-			if self.spicyCloud then
+			if def.normalMap then
+				local mat = rippleMaterial(def.normalMap)
+				if mat then
+					mat:SetFloat("$refractamount", 0.016 * alpha)
+					drawQuad(mat, p.pos, toEye, 2 * w, 2 * h, toColor(WHITE, 1), p.rot)
+				else
+					drawQuad(getMat(tex, "", true), p.pos, toEye, 2 * w, 2 * h, toColor(WHITE, alpha * 0.12), p.rot)
+				end
+			elseif self.spicyCloud then
 				-- Rotate ground-plane smoke using the baked soft-masked cloud texture.
 				local pos = p.pos + UP * (def.dynamics.trans[2] * UNIT * self.scale)
 				drawQuad(getMat("IP2_spicy_cloud", "", false), pos, UP, 2 * w, 2 * h, toColor(WHITE, alpha), p.rot)
@@ -653,6 +688,7 @@ end)
 
 hook.Add("PostDrawTranslucentRenderables", "PikminJPA", function(depth, skybox, skybox3d)
 	if skybox or skybox3d or depth or #emitters == 0 then return end
+	refractReady = false
 	local eye = EyePos()
 	for i = 1, #emitters do
 		emitters[i]:Draw(eye)

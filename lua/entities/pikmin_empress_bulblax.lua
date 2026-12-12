@@ -229,7 +229,10 @@ function ENT:SpawnFunction(ply, tr, class)
 	if not IsValid(enemy) then return end
 
 	enemy:SetPos(tr.HitPos + tr.HitNormal * 4)
-	enemy:SetAngles(Angle(0, ply:EyeAngles().y, 0))
+	local toward = ply:GetPos() - enemy:GetPos()
+	toward.z = 0
+	local yaw = toward:LengthSqr() > 0.001 and toward:Angle().y or ply:EyeAngles().y + 180
+	enemy:SetAngles(Angle(0, yaw, 0))
 	enemy:Spawn()
 	return enemy
 end
@@ -1143,12 +1146,13 @@ function ENT:FinishDeath()
 	self.DeathFinished = true
 	self:StopLoopCue()
 
-	-- spawn the carcass ragdoll aligned with where her head ends up in the death anim
-	local carcass = ents.Create("prop_ragdoll")
+	-- spawn the carry prop aligned with where her head ends up in the death anim
+	local carcass = ents.Create("prop_physics")
 	if IsValid(carcass) then
 		carcass:SetModel(self.CarcassModel or self:GetModel())
 		carcass:SetPos(self:LocalToWorld(CARCASS_OFFSET))
 		carcass:SetAngles(self:GetAngles())
+		self:SetNotSolid(true)
 		carcass:Spawn()
 
 		if IsValid(carcass) then

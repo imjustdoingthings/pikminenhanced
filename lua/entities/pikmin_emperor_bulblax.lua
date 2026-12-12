@@ -1373,11 +1373,12 @@ function ENT:FinishDeath()
 	self.DeathFinished = true
 	self:StopLoopCue()
 
-	local carcass = ents.Create("prop_ragdoll")
+	local carcass = ents.Create("prop_physics")
 	if IsValid(carcass) then
 		carcass:SetModel(self.CarcassModel)
 		carcass:SetPos(self:LocalToWorld(CARCASS_OFFSET))
 		carcass:SetAngles(self:GetAngles())
+		self:SetNotSolid(true)
 		carcass:Spawn()
 
 		if IsValid(carcass) then

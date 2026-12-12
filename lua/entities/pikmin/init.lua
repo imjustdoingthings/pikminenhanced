@@ -2,6 +2,8 @@ AddCSLuaFile("cl_init.lua")
 AddCSLuaFile("shared.lua")
 include("shared.lua")
 include("sv_carrot.lua")
+include("sv_walker.lua")
+include("sv_carry_slots.lua")
 
 -- cache ConVars used in the think loop
 local cv_groundpound = GetConVar("pik_purple_groundpound")
@@ -175,7 +177,7 @@ function ENT:DisbandCarry()
 end
 
 function ENT:Disband(pos, leader, offset)
-	if self.Carrying then self:Drop() end
+	if self.Carrying or self.SlotObject then self:Drop() end
 	self.Dismissed = true
 	if IsValid(self.Olimar) then self.Olimar.PikiSquadDirty = true end
 	self.Olimar = nil
@@ -346,15 +348,11 @@ end
 function ENT:Charge(obj)
 	if self.Carrying or self.Drinking or self.BurnTick or self.Drowning or self.Attacking or self.AttackTarget then return end
 	if obj.PikIgnore then return end
+	local carry = IsCarryObject(obj)
+	if carry and not self:ReserveCarrySlot(obj) then return end
+	self.IsCarry = carry
 	self.AttackTarget = obj
 	self:Rouse()
-	local valid = IsCarryObject(obj)
-	self.IsCarry = valid
-	if valid then
-		local radius = obj:OBBMins():Length()/2
-		local angle = math.Rand(-math.pi,math.pi)
-		self.CarryPos = PRVEC*radius*math.cos(angle)+PFVEC*radius*math.sin(angle)
-	end
 end
 
 function ENT:SetLatchedNonSolid(nonSolid)
@@ -375,6 +373,24 @@ function ENT:SetLatchedNonSolid(nonSolid)
 	end
 end
 
+function ENT:StopCarrying()
+	self:FreeCarrySlot()
+	local obj=self.CarryObject
+	self.Carrying,self.CarryObject=false,nil
+	if IsValid(self.CarryWeld) then self.CarryWeld:Remove() end
+	self.CarryWeld=nil
+	if not IsValid(obj) then return end
+	local count=math.max(0,obj:GetNWInt("piki",1)-1)
+	local weight=math.max(0,obj:GetNWInt("weight")-self.CarryWeight)
+	obj:SetNWInt("piki",count)
+	obj:SetNWInt("weight",weight)
+	obj.PikMove=count>0 and weight>=obj:GetNWInt("pikiweight")
+	if count==0 then
+		obj.CarryD,obj.CarryPath,obj.CarryTarget=nil,nil,nil
+		if obj.CarrySound then obj.CarrySound:Stop() end
+	end
+end
+
 function ENT:Drop()
 	self.IsCarry = nil
 	self:SetLatchedNonSolid(false)
@@ -387,68 +403,30 @@ function ENT:Drop()
 		end
 		self.AttackTarget = nil
 	end
-	if self.Carrying then
-		self.Carrying = false
-		if IsValid(self.CarryWeld) then self.CarryWeld:Remove() end
-		local npik = self.CarryObject:GetNWInt("piki",1)-1
-		if npik <= 0 then
-			self.CarryObject.CarryD = nil
-			self.CarryObject.CarryPath = nil
-			self.CarryObject.CarrySound:Stop()
-			npik = 0
-		end
-		local nweight = math.max(self.CarryObject:GetNWInt("weight")-self.CarryWeight,0)
-		self.CarryObject:SetNWInt("weight",nweight)
-		self.CarryObject.PikMove = nweight >= self.CarryObject:GetNWInt("pikiweight")
-		self.CarryObject:SetNWInt("piki",npik)
-		self.CarryObject.CarryTarget = nil
-		self.CarryObject = nil
-	end
+	self:StopCarrying()
 end
 
-function ENT:Carry(obj)
-	self.IsCarry = nil
-	if self.Carrying then return end
-	if obj.PikIgnore then return end
-	
-	local phys = obj:GetPhysicsObject()
-	local mass = 100
-	if IsValid(phys) then
-		mass = phys:GetMass()
-	end
-	
-	local maxCount = obj:GetNWInt("pikimax")
-	local minWeight = obj:GetNWInt("pikiweight")
-	local dictInfo = PikiCarryDict[obj:GetModel()]
-	if maxCount == 0 then
-		if dictInfo then 
-			maxCount = dictInfo[2] 
-		else 
-			maxCount = math.max(1, math.floor(mass/10)*2) 
-		end
-		obj:SetNWInt("pikimax",maxCount)
-	end
-	if minWeight == 0 then
-		if dictInfo then 
-			minWeight = dictInfo[1] 
-		else 
-			minWeight = math.max(1, math.floor(mass/10)) 
-		end
-		obj:SetNWInt("pikiweight",minWeight)
-	end
-	
-	if obj:GetNWInt("piki") >= maxCount or (IsValid(phys) and not phys:IsMotionEnabled()) then 
-		self.AttackTarget = nil 
-		return 
-	end
-	
+function ENT:Carry(obj,goal,center)
+	if self.Carrying or self.AttackTarget~=obj or self.SlotObject~=obj then return end
+	local phys=obj:GetPhysicsObject()
+	if obj.PikIgnore or not obj.IsCarry or not IsValid(phys) or not phys:IsMotionEnabled()
+		or obj:GetNWInt("piki")>=obj:GetNWInt("pikimax") then self:Drop() return end
+
+	local mass=phys:GetMass()
+	local minWeight=obj:GetNWInt("pikiweight")
+	local angle=Angle(0,(center-goal):Angle().y,0)
+	self:SetPos(goal)
+	self:SetAngles(angle)
+	self:EnsureShadowParams().angle=angle
+	self.Phys:SetVelocity(obj:GetVelocity())
+	self.CarryWeld=constraint.Weld(self,obj,0,0,0,true,false)
+	if not IsValid(self.CarryWeld) then self:Drop() return end
+	self.IsCarry=nil
 	obj:SetNWInt("piki",obj:GetNWInt("piki")+1)
 	obj:SetNWInt("weight",obj:GetNWInt("weight")+self.CarryWeight)
 	obj.PikMove = obj:GetNWInt("weight") >= minWeight
 	self.Carrying = true
 	self.AttackTarget = nil
-	self:SetAngles(Angle(0,(obj:GetPos()-self:GetPos()):Angle().Y,0))
-	self.CarryWeld = constraint.Weld(self,obj,0,0,0,true,false)
 	self.CarryObject = obj
 	self.CarryMass = math.Clamp(mass,400,2000)/math.max(1,self.CarryWeight/3)
 	self.CarryDist = 10000
@@ -456,7 +434,7 @@ function ENT:Carry(obj)
 	if not obj.CarryD or (self.Color ~= 3 and obj.CarryWater) then
 		obj.CarryD = true
 		obj.CarryWater = self.Color == 3
-		if obj.CarryTarget and self.Color ~= 3 and obj.CarryTarget:WaterLevel() >= 1 then return end
+		if IsValid(obj.CarryTarget) and self.Color ~= 3 and obj.CarryTarget:WaterLevel() >= 1 then return end
 		if not obj.CarryOnion then return end
 		local pathent = ents.Create("pikmin_path")
 		if obj:BoundingRadius() <= 60 then pathent:SetModel(obj:GetModel()) end
@@ -464,7 +442,7 @@ function ENT:Carry(obj)
 		pathent:SetPos(obj:GetPos())
 		pathent:Activate()
 		timer.Simple(0.1,function()
-			if IsValid(pathent) and IsValid(obj) then
+			if IsValid(pathent) and IsValid(obj) and obj.CarryD then
 				local TargetEntity = nil
 				local dropTab = ents.FindByClass("pikmin_onion")
 				table.Add(dropTab, ents.FindByClass("pikmin_onion_p3"))
@@ -514,9 +492,10 @@ function ENT:Carry(obj)
 						path:SetMinLookAheadDistance(300)
 						path:SetGoalTolerance(10)
 						local valid = obj.CarryWater and path:Compute(pathent,targetPosForPath,function(...) return pathent:WaterPathFunc(...) end) or not obj.CarryWater and path:Compute(pathent,targetPosForPath,function(...) return pathent:PathFunc(...) end)
-						if valid and path:GetAllSegments() then
+						local segments = valid and path:GetAllSegments()
+						if segments and #segments>0 then
 							local ntab = {}
-							for _,v in ipairs(path:GetAllSegments()) do
+							for _,v in ipairs(segments) do
 								table.insert(ntab,v.pos)
 							end
 							if math.abs((ntab[1]-obj:GetPos()).Z) >= 1000 then
@@ -663,6 +642,15 @@ function ENT:Think()
 
 	if not self.Dismissed and not self.Attacking and (not IsValid(self.Olimar) or not self.Olimar:Alive()) then self:Disband() end
 	if not IsValid(self.AttackTarget) or self.AttackTarget.PikIgnore then self.AttackTarget = nil end
+	if self.SlotObject and self.SlotObject~=self.AttackTarget and not self.Carrying then
+		self:FreeCarrySlot()
+		self.IsCarry=nil
+	end
+	local busy=self.Carrying or self.AttackTarget~=nil or self.Attacking or false
+	if busy~=self.CameraBusy then
+		self.CameraBusy=busy
+		self:SetNWBool("PikminBusy",busy)
+	end
 	
 	local pos = self:GetPos()
 	local speed = self:GetVelocity():Length()
@@ -864,11 +852,21 @@ function ENT:Think()
 		end
 	end
 	
+	if IsValid(olimar) and olimar.SwarmVec and not self.AttackTarget and not self.Carrying
+		and not self.Attacking and not self.Thrown and not self.Called and not self.ShakingOff
+		and not self.Poison and not self.Bubble and not self.PikPly then
+		self:FindSwarmLoad(pos,CTime)
+	end
+	local grip
+	if self.IsCarry and self.AttackTarget and not self.Thrown and not self.Called and not self.Drinking
+		and not self.BurnTick and not self.Poison and not self.Drowning and not self.Bubble then
+		grip=self:ApproachCarrySlot(self.AttackTarget,pos,CTime)
+	end
 	if self.Carrying then
 		self.AttackTarget = nil
 		minDist = 300
 		if not IsValid(self.CarryObject) then
-			self.Carrying = false
+			self:StopCarrying()
 		else
 			if not self.CarryObject.PikMove then targetPos = pos end
 			if not IsValid(self.CarryWeld) or self.CarryObject.PikIgnore or not self.CarryObject.IsCarry or not self.CarryObject.CarryD or math.abs(self:GetAngles()[3]) >= 75 then self:Drop() end
@@ -907,14 +905,21 @@ function ENT:Think()
 					end
 					self.CarryObject.CarryPID = nid
 				end
+				-- All carriers pull in parallel, even on opposite sides of a wide load.
+				if self.CarryObject then targetPos=targetPos+(pos-self.CarryObject:GetPos()) end
 			end
 		end
 	end
 	
+	if self.WingedWalker and self.WingedWalker ~= self.AttackTarget then
+		self.WingedWalker,self.WingedGoal = nil,nil
+	end
 	if self.AttackTarget then
 		targetPos = self.AttackTarget:GetPos()
-		if self.IsCarry then
-			targetPos = targetPos + self.CarryPos
+		if self.WingedGoal then
+			targetPos = Vector(self.WingedGoal)
+		elseif self.IsCarry then
+			targetPos = grip or pos
 		end
 		minDist = 0
 	end
@@ -1017,9 +1022,29 @@ function ENT:Think()
 		end
 	end
 	
+	-- Water bubble (Titan Dweevil's Monster Pump): panic and drown on dry land unless whistled.
+	if self.Bubble then
+		if InWater or self.Color == 3 or self.Color == 6 or self.Color == 9 or self.Color == 7 or (self.DrownCall and self.DrownCall > CTime) then
+			self:PopBubble()
+		else
+			minDist = 30
+			if OnFire then self:Extinguish() end
+			if self.Poison then self.Poison = false end
+			if self.Thrown then self.Thrown = false end
+			if self.Carrying then self:Drop() end
+			self.Drowning = true
+			targetPos = pos + Vector(math.Rand(-500,500), math.Rand(-500,500), 0)
+			if CTime >= self.Bubble then
+				self:Die()
+				self.Bubble = nil
+				self:SetNW2Bool("PikminBubble", false)
+			end
+		end
+	end
+	
 	if self.Attacking then
 		if self.AttackTarget:IsOnFire() and not OnFire and not (self.Color == 1 or self.Color == 6 or self.Color == 9) then self:Ignite(1000,0) end
-		if self.Poison or OnFire or self.DrownTick then
+		if self.Poison or OnFire or self.DrownTick or self.Bubble then
 			self.Attacking = false
 			self.AttackTarget = nil
 			self:SetLatchedNonSolid(false)
@@ -1452,9 +1477,9 @@ function ENT:Think()
 	
 	if CTime >= self.NextAI then
 		self.NextAI = CTime + 0.5
-		if self.AttackTarget and self.AttackTarget.IsCarry then
+		if self.IsCarry and self.AttackTarget then
 			local max = self.AttackTarget:GetNWInt("pikimax")
-			if max ~= 0 and self.AttackTarget:GetNWInt("piki") >= self.AttackTarget:GetNWInt("pikimax") then self.AttackTarget = nil end
+			if max ~= 0 and self.AttackTarget:GetNWInt("piki") >= self.AttackTarget:GetNWInt("pikimax") then self:Drop() end
 		end
 	end
 	if self.Dismissed and not self.PikPly and self.Color ~= 7 and speed < 5
@@ -1547,25 +1572,31 @@ local function DeathRagdoll(ent, pikColor, silent)
 	end
 end
 
+function ENT:SetBubble(time)
+	if self.Bubble then return end
+	self.Bubble = CurTime() + time
+	self.DrownCall = nil
+	self:SetNW2Bool("PikminBubble", true)
+	self:EmitSound("pikmin/drowning.wav")
+end
+
+function ENT:PopBubble()
+	if not self.Bubble then return end
+	self.Bubble = nil
+	self:SetNW2Bool("PikminBubble", false)
+	if not self.DrownTick then
+		self.Drowning = false
+		self.DrownCall = nil
+		self:StopSound("pikmin/drowning.wav")
+	end
+end
+
 function ENT:Die()
 	if self.Dead then return end
 	self.Dead = true
 	if self.DopeEnd then self:EndDope(false) end
 	self:StopGrow()
-	if IsValid(self.CarryObject) then
-		local npik = self.CarryObject:GetNWInt("piki",1)-1
-		if npik <= 0 then
-			self.CarryObject.CarryD = nil
-			self.CarryObject.CarryPath = nil
-			self.CarryObject.CarrySound:Stop()
-			npik = 0
-		end
-		local nweight = math.max(self.CarryObject:GetNWInt("weight")-self.CarryWeight,0)
-		self.CarryObject:SetNWInt("weight",nweight)
-		self.CarryObject.PikMove = nweight >= self.CarryObject:GetNWInt("pikiweight")
-		self.CarryObject:SetNWInt("piki",npik)
-		self.CarryObject = nil
-	end
+	self:StopCarrying()
 	
 	local pikColor = self.Color
 	self.Olimar = nil
@@ -1609,19 +1640,7 @@ end
 function ENT:OnRemove()
 	PikminUnregister(self)
 	if IsValid(self.Olimar) then self.Olimar.PikiSquadDirty = true end
-	if IsValid(self.CarryObject) then
-		local npik = self.CarryObject:GetNWInt("piki",1)-1
-		if npik <= 0 then
-			self.CarryObject.CarryD = nil
-			self.CarryObject.CarryPath = nil
-			self.CarryObject.CarrySound:Stop()
-			npik = 0
-		end
-		local nweight = math.max(self.CarryObject:GetNWInt("weight")-self.CarryWeight,0)
-		self.CarryObject:SetNWInt("weight",nweight)
-		self.CarryObject.PikMove = nweight >= self.CarryObject:GetNWInt("pikiweight")
-		self.CarryObject:SetNWInt("piki",npik)
-	end
+	self:StopCarrying()
 end
 
 function ENT:OnTakeDamage(DMGInfo)
@@ -1971,7 +1990,7 @@ local ValidEnemyList = {
 function ENT:PhysicsCollide(data,phys)
 	-- prop crush/bury logic
 	local hitEnt = data.HitEntity
-	if cv_crushing:GetBool() and IsValid(hitEnt) and not self:GetCrushed() and not self:GetBuried() then
+	if cv_crushing:GetBool() and IsValid(hitEnt) and not hitEnt.PikminCarcassPrepared and not self:GetCrushed() and not self:GetBuried() then
 		local class = hitEnt:GetClass()
 		if (class == "prop_physics" or class == "prop_physics_multiplayer") and not hitEnt:IsPlayer() and not hitEnt:IsNPC() then
 			-- Prop must be falling/moving downwards and be physically above the Pikmin
@@ -2028,6 +2047,8 @@ function ENT:PhysicsCollide(data,phys)
 end
 
 function ENT:StartTouch(obj)
+	-- Don't let brushing the near side override a reserved carry spot.
+	if self.CarryObject==obj or (self.IsCarry and self.AttackTarget==obj) then return end
 	if obj == self.AttackTarget and obj.Breakable and not self.Thrown then
 		self:LatchOn(obj)
 		return
@@ -2043,20 +2064,13 @@ function ENT:StartTouch(obj)
 				self.AttackTarget = obj
 				self:LatchOn(obj)
 			elseif IsCarryObject(obj) then
-				if not self.Drowning and not self.BurnTick and ((self:GetPos()-obj:WorldSpaceAABB()).Z < 8 or self:WaterLevel() >= 1)  then
-					self:Carry(obj)
-				end
+				self:Charge(obj)
 			end
 		end
 	else
 		if (obj == self.AttackTarget or self.Thrown or SwarmTouch) and not self.Attacking and self:IsValidVictim(obj) then
 			self.AttackTarget = obj
 			self:LatchOn(obj)
-		end
-		if not self.Thrown and obj == self.AttackTarget and IsCarryObject(obj) and not self.Carrying then
-			if not self.Drowning and not self.BurnTick and ((self:GetPos()-obj:WorldSpaceAABB()).Z < 8 or self:WaterLevel() >= 1)  then
-				self:Carry(obj)
-			end
 		end
 	end
 	if (obj:GetClass() == "prop_combine_ball") then

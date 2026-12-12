@@ -345,14 +345,17 @@ function ENT:OnKilled()
 		end
 	end)
 
-	timer.Create("pikmin_dwarf_death_end_" .. idx, 2.85, 1, function()
+	local duration = self:SequenceDuration(self:GetSequence())
+	timer.Create("pikmin_dwarf_death_end_" .. idx, duration > 0 and duration + 0.05 or 2.85, 1, function()
 		if not IsValid(self) then return end
 
-		local carcass = ents.Create("prop_ragdoll")
+		local carcass = ents.Create("prop_physics")
 		if IsValid(carcass) then
 			carcass:SetModel(self.CarcassModel or self:GetModel())
-			carcass:SetPos(self:GetPos() + Vector(0, 0, 2))
+			-- Seat the baked collision hull on the same floor as the final frame.
+			carcass:SetPos(self:GetPos() - Vector(0, 0, 1.5741))
 			carcass:SetAngles(self:GetAngles())
+			self:SetNotSolid(true)
 			carcass:Spawn()
 
 			if IsValid(carcass) then

@@ -1456,11 +1456,12 @@ function ENT:FinishDeath()
 	self:ThrowUpEatItems()
 
 	local P = self.P
-	local carcass = ents.Create("prop_ragdoll")
+	local carcass = ents.Create("prop_physics")
 	if IsValid(carcass) then
 		carcass:SetModel(self.CarcassModel)
-		carcass:SetPos(self:GetPos() + Vector(0, 0, 2))
+		carcass:SetPos(self:GetPos())
 		carcass:SetAngles(self:GetAngles())
+		self:SetNotSolid(true)
 		carcass:Spawn()
 
 		if IsValid(carcass) then

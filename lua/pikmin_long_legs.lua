@@ -1,14 +1,15 @@
--- Shared 4-leg IK solver and state machine for Beady Long Legs and Raging Long Legs.
+-- Shared four-leg IK, locomotion and boss interactions.
 local ENT = ENT
 local raging = ENT.Raging
-local FX = raging and "raging_long_legs" or "beady_long_legs"
+local walker = ENT.Walker or {}
+local FX = walker.name or raging and "raging_long_legs" or "beady_long_legs"
 local CLASS = "pikmin_"..FX
-local territory = raging and 620 or 800
-local maxTurn = raging and 42 or 60
+local territory = walker.territory or raging and 620 or 800
+local maxTurn = walker.turn or raging and 42 or 60
 local footRadius = raging and 80 or 30
-local orbRadius = raging and 140 or 64
+local orbRadius = walker.radius or raging and 140 or 64
 local beadOffset = raging and Vector(145,-130,0) or Vector(132,-142,0)
-local normalGait = raging and {speed=1.4,slow=-0.1,min=-0.7,accel=2,height=160}
+local normalGait = walker.gait or raging and {speed=1.4,slow=-0.1,min=-0.7,accel=2,height=160}
 	or {speed=3,slow=-0.2,min=-2,accel=0.5,height=240}
 local fastGait = {speed=4,slow=-0.3,min=-1.7,accel=2,height=220}
 local LEGS = {"rhand", "lhand", "rfoot", "lfoot"}
@@ -25,14 +26,17 @@ local function attachment(self, name)
 end
 
 -- First link is a rigid upper leg with a bead; solve IK in the planted foot's vertical plane.
+local upper = walker.upper or raging and 323.611 or 326.797
+local lower = walker.lower or raging and 282.077 or 238.806
+local sole = walker.sole or 12
 local function solveLeg(hip, foot)
-	local a,b = raging and 323.611 or 326.797, raging and 282.077 or 238.806
+	local a,b = upper,lower
 	local diff = foot - hip
 	local radial = flat(diff)
 	if radial:LengthSqr() < 0.001 then radial = Vector(1,0,0) end
 	radial:Normalize()
 	local normal = UP:Cross(radial)
-	local length = math.Clamp(diff:Length(),a-b+0.01,a+b-0.01)
+	local length = math.Clamp(diff:Length(),math.abs(a-b)+0.01,a+b-0.01)
 	local axis = diff:GetNormalized()
 	local along = (a*a - b*b + length*length) / (2*length)
 	local bend = math.sqrt(math.max(0,a*a-along*along))
@@ -79,7 +83,7 @@ if CLIENT then
 		self.LegBones = {}
 		self:AddCallback("BuildBonePositions",function(ent)
 			ent:PoseLegs()
-			if raging then ent:ApplyBoneScales() end
+			if ent.ApplyBoneScales then ent:ApplyBoneScales() end
 		end)
 	end
 
@@ -100,8 +104,8 @@ if CLIENT then
 		return 0
 	end
 
-		if raging then
-		local BONE_SCALES = include("pikmin_raging_scales.lua")
+	if raging or walker.scales then
+		local BONE_SCALES = include(walker.scales or "pikmin_raging_scales.lua")
 		local scaleVec = Vector(1,1,1)
 		local function SampleScale(keys, frame)
 			local count = #keys
@@ -125,7 +129,8 @@ if CLIENT then
 			local seq = self:GetSequence()
 			if seq ~= self.ScaleSeq then
 				self.ScaleSeq = seq
-				self.ScaleData = BONE_SCALES[self:GetSequenceName(seq)]
+				local name = self:GetSequenceName(seq)
+				self.ScaleData = BONE_SCALES[name] or (walker.pose and BONE_SCALES[walker.pose[name]])
 			end
 			local data = self.ScaleData
 			if not data then return end
@@ -153,7 +158,10 @@ if CLIENT then
 				end
 			end
 		end
-
+	end
+	-- Custom walkers supply their own draw and particle handlers.
+	if walker.customDraw then return end
+	if raging then
 		-- Raging Long Legs uses separate erosion curves per material.
 		local surfaces = {
 			{"body_mat",bodyCurve,{}},
@@ -385,7 +393,7 @@ if CLIENT then
 end
 
 local AI_OFF, IGNORE = GetConVar("ai_disabled"), GetConVar("ai_ignoreplayers")
-local HP = raging and 10000 or 1300
+local HP = walker.hp or raging and 10000 or 1300
 local SND = "pikmin/enemies/"..FX.."/"
 local function cue(name)
 	if name=="land" or name=="crack" or name=="wind" or name=="bomb" or name=="smoke" then
@@ -409,7 +417,7 @@ if raging then
 		{16,"bomb",220},{90,"crack",50},{150,"dissolve"}}
 	util.PrecacheSound(cue("fast"))
 end
-for _,name in ipairs({"step","land","wait","flick","dead","smoke","raise1","raise2","raise3","crack","bomb","wind","water"}) do
+for _,name in ipairs(walker.sounds or {"step","land","wait","flick","dead","smoke","raise1","raise2","raise3","crack","bomb","wind","water"}) do
 	util.PrecacheSound(cue(name))
 end
 
@@ -439,7 +447,7 @@ end
 
 local function legPoint(center,yaw,i)
 	local ang = yaw + ({-45,45,-135,135})[i]
-	return center + Angle(0,ang,0):Forward() * 212.132
+	return center + Angle(0,ang,0):Forward() * (walker.stance or 212.132)
 end
 
 function ENT:SpawnFunction(ply,tr,class)
@@ -589,7 +597,7 @@ end
 function ENT:PlantFeet()
 	for i=1,4 do
 		local pos = legPoint(self.Center,self:GetAngles().y,i)
-		self:SetFoot(i,(ground(pos) or pos)+UP*12)
+		self:SetFoot(i,(ground(pos) or pos)+UP*sole)
 	end
 end
 
@@ -601,7 +609,7 @@ function ENT:ChooseTarget()
 		local heading = self:GetAngles().y + math.Rand(-30,30)
 		return self.Center + Angle(0,heading,0):Forward()*100
 	end
-	local nearest,dist = nil,800^2
+	local nearest,dist = nil,(walker.sight or 800)^2
 	for i=1,PikminCount do
 		local p = PikminList[i]
 		if livePikmin(p,self) then
@@ -622,7 +630,7 @@ function ENT:PlanStride()
 	local turn = delta:LengthSqr()>1 and math.NormalizeAngle(delta:Angle().y-yaw) or 0
 	local nextCenter = self.Center
 	if math.abs(turn)<=30 then
-		nextCenter = self.Center + delta:GetNormalized()*math.min(delta:Length(),raging and 140 or 200)
+		nextCenter = self.Center + delta:GetNormalized()*math.min(delta:Length(),walker.travel or raging and 140 or 200)
 	else
 		turn = math.Clamp(turn,-maxTurn,maxTurn)
 	end
@@ -637,7 +645,7 @@ function ENT:PlanStride()
 	for i=1,4 do
 		local point = legPoint(nextCenter,yaw+turn,i)
 		local floor = ground(point)
-		self.Dest[i] = floor and floor+UP*12 or self.Feet[i]
+		self.Dest[i] = floor and floor+UP*sole or self.Feet[i]
 	end
 	self:Lift(1)
 end
@@ -645,7 +653,7 @@ end
 function ENT:Lift(i)
 	self.ActiveLeg,self.Ratio,self.Accel = i,0,0
 	self.From = self.Feet[i]
-	local pos = self.From-UP*12
+	local pos = self.From-UP*sole
 	effect(wet(pos) and {0x23} or (raging and {0xF1} or {0x24,0x25}),pos)
 	local hp = self:Health()/HP
 	local raise = hp<0.175 and 3 or hp<0.35 and 2 or 1
@@ -669,7 +677,7 @@ function ENT:Step(dt)
 	local sum,heights = Vector(),{}
 	for j=1,4 do
 		sum = sum+self.Feet[j]
-		heights[j] = self.Feet[j].z-12
+		heights[j] = self.Feet[j].z-sole
 	end
 	table.sort(heights)
 	local center = sum*0.25
@@ -678,8 +686,8 @@ function ENT:Step(dt)
 	self:SetPos(center)
 	self:SetAngles(Angle(0,self.StartYaw+self.Turn*(i-1+t)/4,0))
 	if t<1 then return end
-	self:FootDown(point-UP*12)
-	if self.Smoking then
+	self:FootDown(point-UP*sole)
+	if self.Smoking and not walker.footDebris then
 		local knee = solveLeg(center+UP*369,point)
 		effect(raging and {0xF4} or {0x26},knee)
 	end
@@ -706,9 +714,12 @@ function ENT:UpdateOrb()
 	self:SetCollisionBounds(offset-half,offset+half)
 	for i=1,PikminCount do
 		local p = PikminList[i]
-		if livePikmin(p,self) and (p.Thrown or p.IsGroundPounding)
-			and p:WorldSpaceCenter():DistToSqr(orb.Pos)<(orbRadius+14)^2 then
-			p:StartTouch(self)
+		if livePikmin(p,self) then
+			if (p.Thrown or p.IsGroundPounding) and p:WorldSpaceCenter():DistToSqr(orb.Pos)<(orbRadius+14)^2 then
+				p:StartTouch(self)
+			elseif p.Color == 7 and p.GuideToWalker then
+				p:GuideToWalker(self,orb.Pos,orbRadius)
+			end
 		end
 	end
 	local latched = {}
@@ -788,6 +799,7 @@ hook.Add("EntityTakeDamage","PikminWalkerDamage_"..CLASS,function(ent,dmg)
 	if ent:GetClass() ~= CLASS then return end
 	dmg:SetDamageForce(vector_origin)
 	if ent.PikIgnore or ent:Health()<=0 then return true end
+	if walker.landingDamage and ent.State=="landing" then dmg:ScaleDamage(walker.landingDamage) end
 	local p = dmg:GetInflictor()
 	if IsValid(p) and p:GetClass()=="pikmin" then
 		-- Pikmin detach immediately before TakeDamage on the killing blow.
@@ -795,6 +807,7 @@ hook.Add("EntityTakeDamage","PikminWalkerDamage_"..CLASS,function(ent,dmg)
 			and dmg:GetDamage()>=ent:Health()) then return true end
 		if dmg:GetDamage()>0 then ent.Hits = ent.Hits+1 end
 	end
+	if ent.WalkerHit and dmg:GetDamage()>0 then ent:WalkerHit() end
 	if dmg:GetDamage()>=ent:Health() then
 		ent:SetHealth(0)
 		dmg:SetDamage(0)
@@ -808,6 +821,7 @@ function ENT:Think()
 	self.LastThink = now
 	if self.Dying or not AI_OFF:GetBool() then
 		self.Elapsed = self.Elapsed+dt
+		if self.QuietTime then self.QuietTime = self.QuietTime+dt end
 		if self.State=="stay" then
 			if self:Woken() then self:Enter("landing") end
 		elseif self.State=="stride" then

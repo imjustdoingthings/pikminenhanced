@@ -831,6 +831,8 @@ duplicator.RegisterEntityModifier("PikminCarry", function(ply, ent, data)
 	if data.iscarry then
 		ent.DidWeight = true
 		ent.IsCarry = true
+		ent.CarryOnion = data.carryOnion or ent.CarryOnion
+		ent.PikiSproutsCount = data.sprouts or ent.PikiSproutsCount
 		ent:SetNWBool("iscarry", true)
 		ent:SetNWInt("pikiweight", data.pikiweight)
 		ent:SetNWInt("pikimax", data.pikimax)
@@ -881,6 +883,14 @@ end)
 function PikminPrepareCarcass(ragdoll, weight, maxCarriers, sprouts)
 	if not IsValid(ragdoll) or ragdoll.PikminCarcassPrepared then return end
 	ragdoll.PikminCarcassPrepared = true
+	-- The baked carry mesh uses its one-frame idle sequence's root transform.
+	if ragdoll:GetClass() == "prop_physics" then
+		ragdoll:ResetSequence(0)
+		ragdoll:SetCycle(0)
+		ragdoll:SetPlaybackRate(0)
+	end
+	ragdoll.CarryOnion = true
+	ragdoll:SetNotSolid(false)
 	
 	-- enable collisions with players, props, and physics
 	ragdoll:SetCollisionGroup(COLLISION_GROUP_NONE)
@@ -901,6 +911,7 @@ function PikminPrepareCarcass(ragdoll, weight, maxCarriers, sprouts)
 	for i = 0, physCount - 1 do
 		local physBone = ragdoll:GetPhysicsObjectNum(i)
 		if IsValid(physBone) then
+			physBone:EnableCollisions(true)
 			physBone:Wake()
 			physBone:EnableMotion(true)
 			physBone:ClearGameFlag(FVPHYSICS_NO_PLAYER_PICKUP) -- Allow player physgun/gravity gun pickup!
@@ -926,7 +937,8 @@ function PikminPrepareCarcass(ragdoll, weight, maxCarriers, sprouts)
 	duplicator.StoreEntityModifier(ragdoll, "PikminCarry", {
 		iscarry = true,
 		pikiweight = weight,
-		pikimax = maxCarriers
+		pikimax = maxCarriers,
+		carryOnion = true, sprouts = sprouts
 	})
 end
 

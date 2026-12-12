@@ -608,14 +608,17 @@ function ENT:OnKilled()
 	self:EmitSound(self.DeathSound, 82, math.random(96, 104))
 
 	local idx = self:EntIndex()
-	timer.Create("pikmin_bulborb_death_end_" .. idx, 1.95, 1, function()
+	local duration = self:SequenceDuration(self:GetSequence())
+	timer.Create("pikmin_bulborb_death_end_" .. idx, duration > 0 and duration + 0.05 or 1.95, 1, function()
 		if not IsValid(self) then return end
 
-		local carcass = ents.Create("prop_ragdoll")
+		local carcass = ents.Create("prop_physics")
 		if IsValid(carcass) then
 			carcass:SetModel(self.CarcassModel or self:GetModel())
-			carcass:SetPos(self:GetPos() + Vector(0, 0, 2))
+			-- Seat the baked collision hull on the same floor as the final frame.
+			carcass:SetPos(self:GetPos() - Vector(0, 0, 5.6762))
 			carcass:SetAngles(self:GetAngles())
+			self:SetNotSolid(true)
 			carcass:Spawn()
 
 			if IsValid(carcass) then
