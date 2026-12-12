@@ -240,7 +240,7 @@ function ENT:Join(parent)
 		if not self.Drowning and not self.BurnTick and not self.Poison then
 			self.Called = true
 			self:EmitSound(PikiSnd("pikmin/coming.wav", self.P1))
-			timer.Simple(.325,function() self.Called = false end)
+			timer.Simple(self.P1 and 0.5 or .325,function() self.Called = false end)
 		end
 	end
 end
