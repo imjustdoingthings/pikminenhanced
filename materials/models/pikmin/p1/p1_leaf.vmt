@@ -2,6 +2,9 @@
 {
 	"$basetexture" "models/pikmin/p1/p1_leaf"
 	"$alphatest" 1
+	"$alphatestreference" 0.5
+	"$clamps" 1
+	"$clampt" 1
 	"$nocull" 1
 	"$nodecal" 1
 	"$halflambert" 1
