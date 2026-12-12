@@ -1,0 +1,7 @@
+"VertexLitGeneric"
+{
+	"$basetexture" "models/pikmin/carrot"
+	"$halflambert" 1
+	"$nodecal" 1
+	"$nocull" 1
+}

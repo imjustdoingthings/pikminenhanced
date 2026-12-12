@@ -47,7 +47,8 @@ local function SpawnPikminMenu(ply, cmd, args)
 			"bulbmin",
 			"pink",
 			"rock",
-			"mushroom"
+			"mushroom",
+			"carrot"
 		}
 		
 		local qtySlider = nil

@@ -152,6 +152,7 @@ function PikminCreate(ply,cmd,args)
 		elseif args[1] == "pink" then color = 7
 		elseif args[1] == "rock" then color = 8
 		elseif args[1] == "mushroom" then color = 9
+		elseif args[1] == "carrot" then color = 10
 		elseif args[1] == "random" then local c = {1,2,3,4,5,7,8} color = c[math.random(1,#c)]
 		end
 		
@@ -219,6 +220,7 @@ function PikminCreateSprout(ply,cmd,args)
 		elseif args[1] == "pink" then color = 7
 		elseif args[1] == "rock" then color = 8
 		elseif args[1] == "mushroom" then color = 9
+		elseif args[1] == "carrot" then color = 10
 		elseif args[1] == "random" then local c = {1,2,3,4,5,7,8} color = c[math.random(1,#c)]
 		end
 		
@@ -261,6 +263,7 @@ function PikminPlayerFunc(ply,cmd,args)
 	elseif args[1] == "pink" then color = 7
 	elseif args[1] == "rock" then color = 8
 	elseif args[1] == "mushroom" then color = 9
+	elseif args[1] == "carrot" then color = 10
 	elseif args[1] == "random" then local c = {1,2,3,4,5,7,8} color = c[math.random(1,#c)]
 	end
 	
