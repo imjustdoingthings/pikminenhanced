@@ -1,0 +1,7 @@
+"VertexLitGeneric"
+{
+ "$basetexture" "models/pikmin/enemies/segmented_crawbster/eggmat1_v"
+ "$nocull" "1"
+ "$halflambert" "1"
+ 
+}
