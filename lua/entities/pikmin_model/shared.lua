@@ -16,4 +16,5 @@ function ENT:SetupDataTables()
 	self:NetworkVar("Bool",  1, "Poison")
 	self:NetworkVar("Bool",  2, "Doped") -- ultra-spicy spray: leaf hidden, red glow at the stem tip
 	self:NetworkVar("Float", 0, "GroundPoundImpactTime")
+	self:NetworkVar("Float", 1, "GrowStart")
 end

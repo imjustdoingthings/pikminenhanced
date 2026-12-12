@@ -9,7 +9,78 @@ local VEC_TINY = Vector(0.001, 0.001, 0.001)
 -- max render distance for leaf and poison sprites
 local SPRITE_DIST_SQR = 3000 * 3000
 
+-- Bake grow_up1 bone offsets once per rig and share across Pikmin.
+local grow = include("pikmin_grow_up1.lua")
+local function affine(v)
+	return Matrix({
+		{v[1],v[2],v[3],v[4]},
+		{v[5],v[6],v[7],v[8]},
+		{v[9],v[10],v[11],v[12]},
+		{0,0,0,1}
+	})
+end
+
+local function prepareRig(rig)
+	local tracks = {}
+	for name,entry in pairs(rig) do
+		if name ~= "scale" then
+			local offset = affine(entry[2])
+			local track = {}
+			for f,pose in ipairs(grow.frames) do
+				local m = affine(pose[entry[1]]) * offset
+				m:SetTranslation(m:GetTranslation() * rig.scale)
+				track[f] = m
+			end
+			tracks[name] = track
+		end
+	end
+	rig.tracks = tracks
+end
+
+local function growPose(ent)
+	local start = ent:GetGrowStart()
+	if start == 0 or ent.DeformDirty then return end
+	local elapsed = (CurTime()-start)*30
+	local frame = elapsed + math.max(0,elapsed-14)
+	if frame < 0 or frame >= 35 then return end
+	local model = ent:GetModel()
+	local rig = grow.rigs[model]
+	if not rig then return end
+	if not rig.tracks then prepareRig(rig) end
+	if ent.GrowModel ~= model then
+		ent.GrowModel,ent.GrowTracks = model,{}
+		for name,track in pairs(rig.tracks) do
+			local id = ent:LookupBone(name)
+			-- Pik_hattachment is an attachment-only helper, not writable during mesh draw.
+			if id and ent:BoneHasFlag(id,BONE_USED_BY_VERTEX_LOD0) then
+				ent.GrowTracks[id] = track
+			end
+		end
+	end
+	local world = Matrix()
+	world:SetAngles(ent:GetAngles())
+	world:SetTranslation(ent:GetPos())
+	local i = math.floor(frame)+1
+	local t = frame%1
+	for id,track in pairs(ent.GrowTracks) do
+		-- Skip missing bones on partial passes.
+		if ent:GetBoneMatrix(id) then
+			local a,b = track[i],track[math.min(i+1,35)]
+			-- Interpolate the full transform to retain the squash and stretch.
+			local pose = Matrix()
+			for row=1,3 do
+				for col=1,4 do
+					pose:SetField(row,col,Lerp(t,a:GetField(row,col),b:GetField(row,col)))
+				end
+			end
+			if id == ent.DopeHiddenBone then pose:Scale(VEC_TINY) end
+			ent:SetBoneMatrix(id,world * pose)
+		end
+	end
+end
+
 function ENT:Initialize()
+	self:AddCallback("BuildBonePositions",growPose)
 	PikminModelRegister(self)
 end
 
@@ -30,11 +101,13 @@ end
 -- Ultra-spicy spray hides the leaf/bud/flower and puts a red glow at the stem tip.
 function ENT:UpdateDopeFx()
 	local doped = self:GetDoped()
-	if doped and not self.DopeFx and PikminJPA then
-		self.DopeFx = PikminJPA.Create("spicy", 0x15B, self:GetPos())
-	elseif not doped and self.DopeFx then
+	-- Clear stale emitters left behind by a Lua refresh.
+	if self.DopeFx and (not doped or not self.DopeFx.pinToDraw or not self.DopeFx:IsAlive()) then
 		self.DopeFx:Kill()
 		self.DopeFx = nil
+	end
+	if doped and not self.DopeFx and PikminJPA then
+		self.DopeFx = PikminJPA.Create("spicy", 0x15B, self:GetPos(), {ent=self, pinToDraw=true})
 	end
 	if not doped and self.DopeHiddenBone then
 		if self.DopeHiddenModel == self:GetModel() then self:ManipulateBoneScale(self.DopeHiddenBone, VEC_ONE) end
@@ -54,9 +127,9 @@ end
 -- called from Draw after DrawModel (bones are set up then): move the glow to the stem tip
 function ENT:PlaceDopeFx()
 	local fx = self.DopeFx
-	if not fx then return end
+	if not fx or not fx.pinToDraw then return end
 	local mat = self.StemTipBone and self:GetBoneMatrix(self.StemTipBone)
-	fx.center = mat and mat:GetTranslation() or self:GetPos()
+	fx:PinToDraw(mat and mat:GetTranslation())
 end
 
 function ENT:Think()

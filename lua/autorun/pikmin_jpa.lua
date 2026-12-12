@@ -7,8 +7,8 @@
 --   PikminJPA.CreateSet(set, {ids}, pos, opts)        -> list of emitters
 --   em:Stop()   stop creating particles (existing ones live out their life)
 --   em:Kill()   remove now
--- Server: PikminJPA.Play(set, {ids}, pos, scale, dir)  broadcasts a one-shot to nearby clients
---                                                     (dir: optional GMod Vector for emitter up).
+-- Server: PikminJPA.Play(set, {ids}, pos, scale, dir, maxFrame)  broadcasts a one-shot to nearby clients
+--   (dir: optional GMod Vector for emitter up; maxFrame: optional emission length in 30 Hz frames).
 
 PikminJPA = PikminJPA or {}
 
@@ -18,7 +18,7 @@ if SERVER then
 		AddCSLuaFile("pikmin_fx/" .. f)
 	end
 	util.AddNetworkString("PikminJPA")
-	function PikminJPA.Play(set, ids, pos, scale, dir)
+	function PikminJPA.Play(set, ids, pos, scale, dir, maxFrame)
 		net.Start("PikminJPA")
 		net.WriteString(set)
 		net.WriteUInt(#ids, 6)
@@ -27,6 +27,7 @@ if SERVER then
 		net.WriteFloat(scale or 1)
 		net.WriteBool(dir ~= nil)
 		if dir then net.WriteNormal(dir) end
+		net.WriteUInt(maxFrame or 0, 16)
 		net.SendPVS(pos)
 	end
 	return
@@ -358,7 +359,7 @@ function EM:Think(df)
 	if not self:UpdateFollow() then self.stopped = true end
 	local dyn = self.def.dynamics
 	if self.frame >= dyn.startFrame and not self.stopped then
-		local maxF = dyn.maxFrame
+		local maxF = self.maxFrame or dyn.maxFrame
 		local f0 = math.floor(self.frame)
 		local f1 = math.floor(self.frame + df)
 		if self.first then f0 = f0 - 1 end
@@ -377,7 +378,7 @@ function EM:Think(df)
 		if self:StepParticle(p, df) then
 			j = j + 1
 			ps[j] = p
-			if self.def.childShape then self:Children(p, df) end
+			if self.def.childShape and not self.waterDrop then self:Children(p, df) end
 		else
 			particleCount = particleCount - 1
 		end
@@ -431,6 +432,7 @@ local function toColor(c, a)
 	return Color(math.Clamp(c[1], 0, 255), math.Clamp(c[2], 0, 255), math.Clamp(c[3], 0, 255), math.Clamp(a * 255, 0, 255))
 end
 
+local UP = Vector(0, 0, 1)
 local WHITE = { 255, 255, 255, 255 }
 
 local function drawQuad(mat, pos, normal, w, h, col, rot)
@@ -456,11 +458,23 @@ local function alphaFade(esp, t)
 	return esp.alphaBaseValue
 end
 
+-- Pin stationary glow to the bone pose for this render frame even if the model detaches or teleports.
+function EM:PinToDraw(pos)
+	self.drawFrame = pos and FrameNumber() or nil
+	if not pos then return end
+	self.center = pos
+	for _,p in ipairs(self.particles) do p.pos = pos end
+end
+
 function EM:Draw(eye)
+	if self.dead then return end
+	if self.pinToDraw and (self.drawFrame ~= FrameNumber() or not IsValid(self.ent)) then return end
 	local def = self.def
 	local bsp, esp = def.baseShape, def.extraShape
 	local tex = def.textures[(bsp.texIdx or 0) + 1] or def.textures[1]
 	if not tex then return end
+	-- Fallback for screen-distortion particles: draw a translucent droplet with its glint.
+	if self.waterDrop then tex = "IP2_mizutama1_ia" end
 	local additive = bsp.blendMode == 1113 or bit.band(bit.rshift(bsp.blendMode, 6), 0xF) == 1
 	local passes = PASSES[bsp.colorInSelect] or PASSES[1]
 	local shape = bsp.shape
@@ -504,7 +518,17 @@ function EM:Draw(eye)
 			local w, h = baseW * sx * p.scale, baseH * sy * p.scale
 			local toEye = eye - p.pos
 			toEye:Normalize()
-			if shape == "Direction" or shape == "DirectionCross" or shape == "DirBillboard" then
+			if self.spicyCloud then
+				-- Rotate ground-plane smoke using the baked soft-masked cloud texture.
+				local pos = p.pos + UP * (def.dynamics.trans[2] * UNIT * self.scale)
+				drawQuad(getMat("IP2_spicy_cloud", "", false), pos, UP, 2 * w, 2 * h, toColor(WHITE, alpha), p.rot)
+			elseif self.waterDrop then
+				drawQuad(getMat(tex, "", false), p.pos, toEye, 2 * w, 2 * h, toColor(prm, alpha * 0.38), p.rot)
+				local c = def.childShape
+				local glint = def.textures[c.texIdx + 1]
+				drawQuad(getMat(glint, "", true), p.pos, toEye, 2 * w * c.inheritScale, 2 * h * c.inheritScale,
+					toColor(c.colorPrm, alpha * c.inheritAlpha), p.rot)
+			elseif shape == "Direction" or shape == "DirectionCross" or shape == "DirBillboard" then
 				local d
 				local dt = bsp.dirType
 				if dt == 1 or dt == 2 then
@@ -558,9 +582,12 @@ function PikminJPA.Create(setName, id, pos, opts)
 	if not def then return nil end
 	opts = opts or {}
 	local em = setmetatable({
+		spicyCloud = setName == "spicy" and id == 0x45,
+		waterDrop = setName == "waterwraith" and def.textures[(def.baseShape.texIdx or 0) + 1] == "IP2_dummy",
 		def = def, frame = 0, first = true, emitCount = 0, particles = {},
 		scale = opts.scale or 1, center = pos or Vector(0, 0, 0),
-		ent = opts.ent, offset = opts.offset,
+		ent = opts.ent, offset = opts.offset, maxFrame = opts.maxFrame,
+		pinToDraw = opts.pinToDraw,
 		work = { angleCount = 0, angleMax = 1, xCount = 0, emitIdx = 0, emitCount = 0 },
 		keyed = {},
 	}, EM)
@@ -601,7 +628,8 @@ net.Receive("PikminJPA", function()
 	local pos = net.ReadVector()
 	local scale = net.ReadFloat()
 	local dir = net.ReadBool() and net.ReadNormal() or nil
-	PikminJPA.CreateSet(set, ids, pos, { scale = scale, dir = dir })
+	local maxFrame = net.ReadUInt(16)
+	PikminJPA.CreateSet(set, ids, pos, { scale = scale, dir = dir, maxFrame = maxFrame > 0 and maxFrame or nil })
 end)
 
 hook.Add("Think", "PikminJPA", function()

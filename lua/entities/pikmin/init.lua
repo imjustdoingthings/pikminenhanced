@@ -285,20 +285,18 @@ function ENT:Spray()
 	end
 	self.DopeQueued = true
 	self.DopeAnimStart = CurTime() + math.Rand(0, 0.3)
-	local mdl = self.PikMdl
-	-- stretch arms while powering up (White Pikmin's sequence has a typo: "stretchcharms")
-	self.DopeAnim = "join"
-	if IsValid(mdl) then
-		if mdl:LookupSequence("stretcharms") > 0 then self.DopeAnim = "stretcharms"
-		elseif mdl:LookupSequence("stretchcharms") > 0 then self.DopeAnim = "stretchcharms" end
-	end
 	return true
+end
+
+function ENT:StopGrow()
+	self.DopeQueued, self.DopeKick, self.DopeAnimEnd = nil, nil, nil
+	if IsValid(self.PikMdl) then self.PikMdl:SetGrowStart(0) end
 end
 
 function ENT:StartDope()
 	self.DopeEnd = CurTime() + DOPE_DURATION
-	self:EmitSound("pikmin/spicy/doping.wav", 65, math.random(97, 103))
-	self:EmitSound("pikmin/spicy/doping_imi.wav", 65, 100)
+	self:EmitSound(self.Color == 6 and "pikmin/spicy/bulb_doping.wav" or "pikmin/spicy/doping.wav", 65, math.random(97, 103))
+	if self.Color ~= 6 then self:EmitSound("pikmin/spicy/doping_imi.wav", 65, 100) end
 	if IsValid(self.PikMdl) then
 		self.PikMdl:SetDoped(true)
 		self.PikMdl:SetDopeRate(2)
@@ -307,7 +305,7 @@ end
 
 function ENT:EndDope(wornOff)
 	self.DopeEnd = nil
-	if wornOff then self:EmitSound("pikmin/spicy/dope_end.wav", 65, 100) end
+	if wornOff then self:EmitSound(self.Color == 6 and "pikmin/spicy/bulb_end.wav" or "pikmin/spicy/dope_end.wav", 65, 100) end
 	if IsValid(self.PikMdl) then
 		self.PikMdl:SetDoped(false)
 		self.PikMdl:SetDopeRate(1)
@@ -318,9 +316,10 @@ function ENT:UpdateDope(now)
 	if self.DopeQueued then
 		if self.Thrown or self.IsHeldForThrow or self.Attacking or self.Carrying or self.Drowning or self.Dismissed then
 			-- interrupted before the buff kicks in, so the spray is lost
-			self.DopeQueued, self.DopeKick, self.DopeAnimEnd = nil, nil, nil
+			self:StopGrow()
 		elseif not self.DopeAnimEnd then
 			if now >= self.DopeAnimStart then
+				if IsValid(self.PikMdl) then self.PikMdl:SetGrowStart(now) end
 				self.DopeKick = now + GROWUP_KEY
 				self.DopeAnimEnd = now + GROWUP_KEY + GROWUP_REST
 			end
@@ -330,7 +329,7 @@ function ENT:UpdateDope(now)
 				self:StartDope()
 			end
 			if self.DopeAnimEnd and now >= self.DopeAnimEnd then
-				self.DopeQueued, self.DopeAnimEnd = nil, nil
+				self:StopGrow()
 			end
 		end
 	end
@@ -1064,7 +1063,7 @@ function ENT:Think()
 	end
 	
 	-- base animation selection
-	local baseAnim = self.DopeAnimEnd and self.DopeAnim or self.Called and "join" or self.Attacking and "attack" or self.Drinking and "nectar" or (self.IsGroundPounding and "groundpound") or (self.ShakingOff and self.ShakeGetUpAnim) or self.Thrown and "thrown" or (OnFire or self.Poison) and "onfire" or self.Drowning and "drowning" or InWater and "swimming" or speed >= 6 and (self.Color == 7 and self.WingedIdle or (self.P1 and speed < P1RunSpeed and "walking" or "running")) or (self.Dismissed and (self.Color == 7 and self.WingedIdle or "dismissed") or self.WingedIdle)
+	local baseAnim = self.DopeAnimEnd and "idle" or self.Called and "join" or self.Attacking and "attack" or self.Drinking and "nectar" or (self.IsGroundPounding and "groundpound") or (self.ShakingOff and self.ShakeGetUpAnim) or self.Thrown and "thrown" or (OnFire or self.Poison) and "onfire" or self.Drowning and "drowning" or InWater and "swimming" or speed >= 6 and (self.Color == 7 and self.WingedIdle or (self.P1 and speed < P1RunSpeed and "walking" or "running")) or (self.Dismissed and (self.Color == 7 and self.WingedIdle or "dismissed") or self.WingedIdle)
 
 	-- Idle animation state
 	local isDoingIdleStuff = self.Dismissed and (baseAnim == "dismissed" or baseAnim == "idle" or baseAnim == self.WingedIdle) and speed < 30
@@ -1552,7 +1551,7 @@ function ENT:Die()
 	if self.Dead then return end
 	self.Dead = true
 	if self.DopeEnd then self:EndDope(false) end
-	self.DopeQueued, self.DopeKick, self.DopeAnimEnd = nil, nil, nil
+	self:StopGrow()
 	if IsValid(self.CarryObject) then
 		local npik = self.CarryObject:GetNWInt("piki",1)-1
 		if npik <= 0 then
@@ -1915,7 +1914,7 @@ function ENT:LatchOn(ent)
 	local dir = (epos - pos):Angle()
 	if ent.Breakable then dir = Angle(0,dir.Y,0) end
 	self.Attacking = true
-	if self.DopeEnd then self:EmitSound("pikmin/spicy/dope_attack.wav", 65, math.random(97, 103)) end
+	if self.DopeEnd then self:EmitSound(self.Color == 6 and "pikmin/spicy/bulb_attack.wav" or "pikmin/spicy/dope_attack.wav", 65, math.random(97, 103)) end
 	self.Victim = ent
 	self:SetAngles(dir)
 	self:SetParent(ent)
