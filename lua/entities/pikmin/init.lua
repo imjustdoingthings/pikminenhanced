@@ -73,6 +73,15 @@ local function GetIdleAnimTable(color, p1)
 	end
 end
 
+-- SequenceDuration expects a numeric sequence id, not a name
+local function PikSeqDur(self, mdl, anim)
+	if self.P1 then
+		local id = mdl:LookupSequence(anim)
+		if id and id >= 0 then return mdl:SequenceDuration(id) end
+	end
+	return mdl:SequenceDuration(anim)
+end
+
 -- Returns true if this is a "sit" animation that has sitting hold and branch behavior
 local function IsSitAnim(anim)
 	return anim == "sitnstand"
@@ -1084,7 +1093,7 @@ function ENT:Think()
 					if IsLookbackAnim(self.IdleAnimCurrent or "") and not self.IdleAnimIsBackward then
 						self.IdleAnimIsBackward = true
 						
-						local fullDur = mdl:SequenceDuration(self.IdleAnimCurrent) or 2.0
+						local fullDur = PikSeqDur(self, mdl, self.IdleAnimCurrent) or 2.0
 						if fullDur <= 0 then fullDur = 2.0 end
 						self.IdleAnimEnd = CTime + (fullDur / 0.85)
 						
@@ -1107,7 +1116,7 @@ function ENT:Think()
 								self.IdleAnimCurrent = branchAnim
 								self.IdleAnimState = "sitting_branch"
 								
-								local branchDur = mdl:SequenceDuration(branchAnim) or 1.5
+								local branchDur = PikSeqDur(self, mdl, branchAnim) or 1.5
 								if branchDur <= 0 then branchDur = 1.5 end
 								self.IdleAnimEnd = CTime + (branchDur / 0.85)
 								self.IdleAnimSitMidDone = true
@@ -1142,7 +1151,7 @@ function ENT:Think()
 					local startCycle = (self.Color == 4 or self.Color == 8 or self.Color == 5) and 0.5 or 0.4
 					mdl.Cycle = startCycle -- Sync start cycle to the Pikmin's model
 					
-					local fullDur = mdl:SequenceDuration(sitAnim) or 2.0
+					local fullDur = PikSeqDur(self, mdl, sitAnim) or 2.0
 					if fullDur <= 0 then fullDur = 2.0 end
 					
 					local outroDur = (1.0 - startCycle) * fullDur
@@ -1158,7 +1167,7 @@ function ENT:Think()
 					
 					mdl.Cycle = 0.5
 					
-					local fullDur = mdl:SequenceDuration(sitAnim) or 2.0
+					local fullDur = PikSeqDur(self, mdl, sitAnim) or 2.0
 					if fullDur <= 0 then fullDur = 2.0 end
 					
 					local outroDur = 0.5 * fullDur
@@ -1238,7 +1247,7 @@ function ENT:Think()
 					self.IdleAnimIsBackward = false
 					
 					local mdl = self.PikMdl
-					local seqDur = IsValid(mdl) and mdl:SequenceDuration(anim) or 2.0
+					local seqDur = IsValid(mdl) and PikSeqDur(self, mdl, anim) or 2.0
 					if seqDur <= 0 then seqDur = 2.0 end
 					
 					if IsSitAnim(anim) then
