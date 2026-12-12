@@ -1,0 +1,8 @@
+"VertexLitGeneric"
+{
+ "$basetexture" "models/pikmin/enemies/man_at_legs/trim"
+ "$nocull" "1"
+ "$halflambert" "1"
+ "$alphatest" "1"
+ "$alphatestreference" "0.5"
+}
