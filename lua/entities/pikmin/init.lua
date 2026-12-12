@@ -387,7 +387,7 @@ function ENT:StopCarrying()
 	obj:SetNWInt("weight",weight)
 	obj.PikMove=count>0 and weight>=obj:GetNWInt("pikiweight")
 	if count==0 then
-		obj.CarryD,obj.CarryPath,obj.CarryTarget=nil,nil,nil
+		obj.CarryD,obj.CarryPath,obj.CarryTarget,obj.CarryRouting=nil,nil,nil,nil
 		if obj.CarrySound then obj.CarrySound:Stop() end
 	end
 end
@@ -442,7 +442,9 @@ function ENT:Carry(obj,goal,center)
 		pathent:Spawn()
 		pathent:SetPos(obj:GetPos())
 		pathent:Activate()
+		obj.CarryRouting = true
 		timer.Simple(0.1,function()
+			if IsValid(obj) then obj.CarryRouting = nil end
 			if IsValid(pathent) and IsValid(obj) and obj.CarryD then
 				local TargetEntity = nil
 				local dropTab = ents.FindByClass("pikmin_onion")
@@ -869,55 +871,62 @@ function ENT:Think()
 		if not IsValid(self.CarryObject) then
 			self:StopCarrying()
 		else
-			if not (self.CarryObject.PikMove and self.CarryObject.CarryPath) then targetPos = pos end
-			if not IsValid(self.CarryWeld) or self.CarryObject.PikIgnore or not self.CarryObject.IsCarry or not self.CarryObject.CarryD or math.abs(self:GetAngles()[3]) >= 75 then self:Drop() end
-			if self.CarryObject and self.CarryObject.CarryPath and self.CarryObject.PikMove then
-				local pid = self.CarryObject.CarryPID
-				targetPos = self.CarryObject.CarryPath[pid]
-				minDist = 0
+			local obj = self.CarryObject
+			local waitingRoute = obj.CarryRouting or (IsValid(obj.CarryTarget) and not obj.CarryPath)
+			if not obj.PikMove or waitingRoute then targetPos = pos end
+			if not IsValid(self.CarryWeld) or obj.PikIgnore or not obj.IsCarry or not obj.CarryD or math.abs(self:GetAngles()[3]) >= 75 then self:Drop() end
+			if self.CarryObject and obj.PikMove and not waitingRoute then
+				if obj.CarryPath then
+					local pid = obj.CarryPID
+					targetPos = obj.CarryPath[pid]
+					minDist = 0
 
-				-- Winged Pikmin lift from the carried object's center of mass so rim welds don't tip it
-				if self.Color == 7 then
-					local obj = self.CarryObject
-					local isLastSegment = pid >= #obj.CarryPath
-					if not isLastSegment then
-						targetPos = targetPos + Vector(0, 0, 150)
-						if CTime >= (obj.NextWingLift or 0) then
-							obj.NextWingLift = CTime + 0.03
-							local objPhys = obj:GetPhysicsObject()
-							if IsValid(objPhys) then
-								local gravity = math.abs(physenv.GetGravity().z)
-								local dz = targetPos.z - obj:GetPos().z
-								local vz = objPhys:GetVelocity().z
-								local accel = gravity + math.Clamp(dz * 8 - vz * 4, -gravity * 0.6, gravity * 1.2)
-								objPhys:Wake()
-								objPhys:ApplyForceCenter(Vector(0, 0, objPhys:GetMass() * math.max(0, accel) * 0.03))
+					-- Winged Pikmin lift from the carried object's center of mass so rim welds don't tip it
+					if self.Color == 7 then
+						local isLastSegment = pid >= #obj.CarryPath
+						if not isLastSegment then
+							targetPos = targetPos + Vector(0, 0, 150)
+							if CTime >= (obj.NextWingLift or 0) then
+								obj.NextWingLift = CTime + 0.03
+								local objPhys = obj:GetPhysicsObject()
+								if IsValid(objPhys) then
+									local gravity = math.abs(physenv.GetGravity().z)
+									local dz = targetPos.z - obj:GetPos().z
+									local vz = objPhys:GetVelocity().z
+									local accel = gravity + math.Clamp(dz * 8 - vz * 4, -gravity * 0.6, gravity * 1.2)
+									objPhys:Wake()
+									objPhys:ApplyForceCenter(Vector(0, 0, objPhys:GetMass() * math.max(0, accel) * 0.03))
+								end
 							end
 						end
 					end
-				end
 
-				if math.abs((targetPos-pos).Z) >= 1000 then
+					if math.abs((targetPos-pos).Z) >= 1000 then
+						targetPos = pos
+						self:Drop()
+					end
+					if self.CarryObject and obj:GetPos():DistToSqr(targetPos) <= (self.Color == 7 and 50000 or self.CarryDist) then
+						local nid = pid + 1
+						local c = #obj.CarryPath
+						if nid > c then
+							obj.CarryPath = nil
+							if IsValid(obj.CarryTarget) then
+								if obj.CarryTarget.Pull then
+									obj.CarryTarget:Pull(obj)
+								end
+							end
+						elseif nid == c then
+							self.CarryDist = 8000
+						end
+						obj.CarryPID = nid
+					end
+					-- All carriers pull in parallel, even on opposite sides of a wide load.
+					if self.CarryObject then targetPos=targetPos+(pos-obj:GetPos()) end
+				elseif IsValid(olimar) then
+					targetPos = olimar:GetPos() + (pos - obj:GetPos())
+				else
 					targetPos = pos
-					self:Drop()
 				end
-				if self.CarryObject and self.CarryObject:GetPos():DistToSqr(targetPos) <= (self.Color == 7 and 50000 or self.CarryDist) then
-					local nid = pid + 1
-					local c = #self.CarryObject.CarryPath
-					if nid > c then
-						self.CarryObject.CarryPath = nil
-						if IsValid(self.CarryObject.CarryTarget) then
-							if self.CarryObject.CarryTarget.Pull then
-								self.CarryObject.CarryTarget:Pull(self.CarryObject)
-							end
-						end
-					elseif nid == c then
-						self.CarryDist = 8000
-					end
-					self.CarryObject.CarryPID = nid
-				end
-				-- All carriers pull in parallel, even on opposite sides of a wide load.
-				if self.CarryObject then targetPos=targetPos+(pos-self.CarryObject:GetPos()) end
 			end
 		end
 	end
