@@ -56,8 +56,12 @@ local IDLE_ANIMS_STANDARD = { "stemfidget", "stretcharms", "chatting", "lookback
 local IDLE_ANIMS_HEAVY    = { "stemfidget", "stretcharms", "chatting", "sitnstand" }  -- Purple, Rock (there is no lookback animation, their sit replaced)
 local IDLE_ANIMS_WHITE    = { "stemfidget", "stretchcharms", "chatting", "sitnstand" }  -- White (uses stretchcharms, they do not have a lookback animation)
 
+-- Pikmin 1 idle anims
+local IDLE_ANIMS_P1 = { "p1_akubi", "p1_chatting", "p1_furimuku", "p1_senobi", "p1_iraira", "p1_aogu" }
+
 -- Which colors use which table
-local function GetIdleAnimTable(color)
+local function GetIdleAnimTable(color, p1)
+	if p1 then return IDLE_ANIMS_P1 end
 	if color == 4 or color == 8 then return IDLE_ANIMS_HEAVY
 	elseif color == 5 then return IDLE_ANIMS_WHITE
 	elseif color == 1 or color == 2 or color == 3 then return IDLE_ANIMS_STANDARD
@@ -117,7 +121,7 @@ function ENT:Initialize()
 	end
 	self.Level = self.Level or 0
 	local mdl = ents.Create("pikmin_model")
-	mdl:SetModel(ColorModelTable[(self.Color-1)*3+1+self.Level])
+	mdl:SetModel(PikiModelPath(self.Color, self.Level, self.P1))
 	mdl:SetPos(self:GetPos())
 	mdl:SetAngles(self:GetAngles())
 	mdl:SetParent(self)
@@ -239,7 +243,7 @@ end
 function ENT:SetLevel(lvl)
 	if lvl > self.Level then self.PikHP = PikHealth[self.Color] end
 	self.Level = lvl
-	self.PikMdl:SetModel(ColorModelTable[(self.Color-1)*3+math.min(lvl+1,3)])
+	self.PikMdl:SetModel(PikiModelPath(self.Color, math.min(lvl, 2), self.P1))
 	self.PikMdl:RefreshAnim() -- model changed, refresh anim
 	self.PikMdl:SetPikLevel(lvl)
 	self.MoveForce = self.BaseMoveForce + self.Level*(self.Color == 5 and 320 or (self.Color == 4 or self.Color == 8) and 150 or 250)
@@ -1046,7 +1050,7 @@ function ENT:Think()
 	end
 	
 	-- base animation selection
-	local baseAnim = self.DopeAnimEnd and self.DopeAnim or self.Called and "join" or self.Attacking and "attack" or self.Drinking and "nectar" or (self.IsGroundPounding and "groundpound") or (self.ShakingOff and self.ShakeGetUpAnim) or self.Thrown and "thrown" or (OnFire or self.Poison) and "onfire" or self.Drowning and "drowning" or InWater and "swimming" or speed >= 6 and (self.Color == 7 and self.WingedIdle or "running") or (self.Dismissed and (self.Color == 7 and self.WingedIdle or "dismissed") or self.WingedIdle)
+	local baseAnim = self.DopeAnimEnd and self.DopeAnim or self.Called and "join" or self.Attacking and "attack" or self.Drinking and "nectar" or (self.IsGroundPounding and "groundpound") or (self.ShakingOff and self.ShakeGetUpAnim) or self.Thrown and "thrown" or (OnFire or self.Poison) and "onfire" or self.Drowning and "drowning" or InWater and "swimming" or speed >= 6 and (self.Color == 7 and self.WingedIdle or (self.P1 and speed < P1RunSpeed and "walking" or "running")) or (self.Dismissed and (self.Color == 7 and self.WingedIdle or "dismissed") or self.WingedIdle)
 
 	-- Idle animation state
 	local isDoingIdleStuff = self.Dismissed and (baseAnim == "dismissed" or baseAnim == "idle" or baseAnim == self.WingedIdle) and speed < 30
@@ -1219,7 +1223,7 @@ function ENT:Think()
 			
 			--  every Pikmin has a 40% chance of starting an idle animation when check timer fires
 			if math.random() < 0.4 then
-				local animTable = GetIdleAnimTable(self.Color)
+				local animTable = GetIdleAnimTable(self.Color, self.P1)
 				if animTable then
 					local anim = animTable[math.random(#animTable)]
 					self.IdleAnimCurrent = anim
@@ -2046,6 +2050,7 @@ function ENT:PreEntityCopy()
 		Dead=self.Dead,
 		Color=self.Color,
 		Level=self.Level,
+		P1=self.P1,
 		params=self.params
 	}
 	if not self.PikPly then
@@ -2068,10 +2073,11 @@ function ENT:PostEntityPaste(ply,ent,created)
 		if pikinfo.Dead then self:Remove() return end
 		self.Color = pikinfo.Color
 		self.Level = pikinfo.Level
+		self.P1 = pikinfo.P1
 		self:SetModel(ColorCollideTable[self.Color])
 		self.PikMdl:SetPikColor(self.Color)
 		self.PikMdl:SetPikLevel(math.min(2,self.Level))
-		self.PikMdl:SetModel(ColorModelTable[(self.Color-1)*3+1+self.Level])
+		self.PikMdl:SetModel(PikiModelPath(self.Color, self.Level, self.P1))
 		self.PikMdl.Cycle = pikinfo.Cycle
 		self.PikMdl:RefreshAnim() -- apply pasted cycle
 		self.BaseMoveForce = GetConVar("pik_speed" .. self.Color):GetFloat()

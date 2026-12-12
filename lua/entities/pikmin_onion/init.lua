@@ -163,6 +163,7 @@ function ENT:Think()
 			self.EXID = self.EXID + 1
 			
 			local pikCount = v.PikiSproutsCount or PikiFueDict[v:GetModel()] or math.random(1,3)
+			local sproutP1 = self.LastP1
 			if PikiFueSDict[v:GetModel()] and v:GetSkin() == self.Skin then
 				pikCount = pikCount * 2
 			end
@@ -173,8 +174,8 @@ function ENT:Think()
 				for i=1,pikCount do
 					local rand = math.Rand(-10,10)
 					local spawnPos = self:GetPos()+Vector(math.sin(rand)*150,math.cos(rand)*150,100)
-					if not PikminCreateSproutServer(self,spawnPos) then
-						table.insert(self.PikiList,0)
+					if not PikminCreateSproutServer(self,spawnPos,nil,sproutP1) then
+						table.insert(self.PikiList,PikiPackLevel(0,sproutP1))
 					end
 				end
 				self:TriggerOutput("OnCreate",self,pikCount)
@@ -197,18 +198,19 @@ function ENT:CanProperty(ply,prop)
 	return true
 end
 
-function ENT:Call(ply,call,send,color)
+function ENT:Call(ply,call,send,color,variant)
 	local targetColor = color or self.Color
 	if call > 0 or send > 0 then self.NextUse = CurTime() + 0.5 end
 	if send > 0 then
 		local pikiCount = 0
 		for _,v in ipairs(ents.FindByClass("pikmin")) do
-			if not v.PikPly and v.Color == targetColor and v.Olimar == ply and (v.PikMdl.CurAnim == "running" or v.PikMdl.CurAnim == "idle" or v.PikMdl.CurAnim == v.WingedIdle) then
+			if not v.PikPly and v.Color == targetColor and (variant == nil or (v.P1 or false) == variant) and v.Olimar == ply and (v.PikMdl.CurAnim == "running" or v.PikMdl.CurAnim == "idle" or v.PikMdl.CurAnim == v.WingedIdle) then
 				pikiCount = pikiCount + 1
+				self.LastP1 = v.P1 or false -- track last returned variant for new sprouts
 				if self.IsMasterOnion then
-					table.insert(self.PikiListMaster[targetColor],v.Level)
+					table.insert(self.PikiListMaster[targetColor],PikiPackLevel(v.Level,v.P1))
 				else
-					table.insert(self.PikiList,v.Level)
+					table.insert(self.PikiList,PikiPackLevel(v.Level,v.P1))
 				end
 				v:Remove()
 				if pikiCount == send then break end
@@ -218,11 +220,15 @@ function ENT:Call(ply,call,send,color)
 	end
 	
 	local list = self.IsMasterOnion and self.PikiListMaster[targetColor] or self.PikiList
-	if call > 0 and #list >= call then
+	local available = variant == nil and #list or select(variant and 2 or 1, PikiCountStored(list))
+	if call > 0 and available >= call then
 		timer.Create("call"..self:EntIndex(),0.1,1,function()
 			for i=1,call do
-				if PikminCreateServer(ply,{level=list[#list],color=targetColor}) then
-					table.remove(list,#list)
+				local idx = PikiFindStored(list,variant)
+				if not idx then break end
+				local lvl,p1 = PikiUnpackLevel(list[idx])
+				if PikminCreateServer(ply,{level=lvl,color=targetColor,p1=p1}) then
+					table.remove(list,idx)
 				end
 			end
 		end)
@@ -233,14 +239,15 @@ end
 function ENT:Use(activator,caller)
 	if CurTime() < self.NextUse then return end
 	if activator:IsPlayer() then
-		local pikiCount = 0
+		local field2, field1 = 0, 0
 		for _,v in ipairs(ents.FindByClass("pikmin")) do
 			if not v.PikPly and v.Color == self.Color and v.Olimar == activator and (v.PikMdl.CurAnim == "running" or v.PikMdl.CurAnim == "idle" or v.PikMdl.CurAnim == v.WingedIdle) then
-				pikiCount = pikiCount + 1
+				if v.P1 then field1 = field1 + 1 else field2 = field2 + 1 end
 			end
 		end
 		local TooMany = #ents.FindByClass("pikmin")+#ents.FindByClass("pikmin_sprout") >= PikiMaxField and " 1" or ""
-		activator:ConCommand("pikmin_omenu "..self:GetSkin().." "..#self.PikiList.." "..pikiCount..TooMany)
+		local stored2, stored1 = PikiCountStored(self.PikiList)
+		activator:ConCommand("pikmin_omenu2 "..self:GetSkin().." "..stored2.." "..stored1.." "..field2.." "..field1..TooMany)
 	end
 end
 

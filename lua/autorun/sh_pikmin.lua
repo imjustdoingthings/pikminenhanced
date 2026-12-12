@@ -45,6 +45,50 @@ ColorModelTable = {
 ColorModelIndex = {}
 for i = 1, #ColorModelTable do ColorModelIndex[ColorModelTable[i]] = i end
 
+-- Pikmin 1 variants share Color IDs with classic types; ent.P1 swaps models and anims
+P1ColorNames = { [1] = "red", [2] = "yellow", [3] = "blue", [9] = "puffmin" }
+P1SpawnKinds = { red = 1, yellow = 2, blue = 3 }
+
+local p1ModelCache = {}
+-- Fall back to classic model if the P1 model is missing
+function PikiModelPath(color, level, p1)
+	level = math.Clamp(level or 0, 0, 2)
+	if p1 and P1ColorNames[color] then
+		local path = "models/pikmin/p1/pikmin_" .. P1ColorNames[color] .. (level + 1) .. ".mdl"
+		local ok = p1ModelCache[path]
+		if ok == nil then ok = file.Exists(path, "GAME") p1ModelCache[path] = ok end
+		if ok then return path end
+	end
+	return ColorModelTable[(color - 1) * 3 + level + 1]
+end
+
+-- Stored pikmin encode growth (0-2), plus 10 for Pikmin 1 variants
+function PikiPackLevel(level, p1) return math.Clamp(level or 0, 0, 2) + (p1 and 10 or 0) end
+function PikiUnpackLevel(v)
+	v = tonumber(v) or 0
+	if v >= 10 then return math.Clamp(v - 10, 0, 2), true end
+	return math.Clamp(v, 0, 2), false
+end
+
+function PikiFindStored(list, p1)
+	for i = #list, 1, -1 do
+		if p1 == nil then return i end
+		local _, isP1 = PikiUnpackLevel(list[i])
+		if isP1 == p1 then return i end
+	end
+end
+function PikiCountStored(list)
+	local c2, c1 = 0, 0
+	for i = 1, #list do
+		local _, isP1 = PikiUnpackLevel(list[i])
+		if isP1 then c1 = c1 + 1 else c2 = c2 + 1 end
+	end
+	return c2, c1
+end
+
+-- Speed threshold for Pikmin 1 walk vs run
+P1RunSpeed = 70
+
 PikHealth = {
 24,
 18,

@@ -35,8 +35,9 @@ function ENT:Initialize()
 	self:DrawShadow(false)
 	local mdl = ents.Create("pikmin_model")
 	mdl:DrawShadow(false)
-	mdl.CurAnim = self.Color == 7 and 2 or 11 -- applied on initialize
-	mdl:SetModel(ColorModelTable[(self.Color-1)*3+1+self.Level])
+	-- classic models use numeric sequence indices; P1 uses sequence names
+	mdl.CurAnim = self.P1 and "sway" or (self.Color == 7 and 2 or 11) -- applied on initialize
+	mdl:SetModel(PikiModelPath(self.Color, self.Level, self.P1))
 	mdl:SetPos(self:GetPos()-self:GetUp()*13)
 	mdl:SetAngles(self:GetAngles())
 	mdl:SetParent(self)
@@ -64,7 +65,7 @@ function ENT:Think()
 		if CurTime() >= self.NextBloom then
 			self.NextBloom = CurTime()+math.random(8,14)
 			self.Level = self.Level + 1
-			self.PikMdl:SetModel(ColorModelTable[(self.Color-1)*3+1+self.Level])
+			self.PikMdl:SetModel(PikiModelPath(self.Color, self.Level, self.P1))
 			self.PikMdl:SetPikLevel(self.Level)
 			self.PikMdl:RefreshAnim() -- model changed, refresh anim
 			self:EmitSound(self.Level == 2 and "pikmin/upgrade2.wav" or "pikmin/upgrade.wav", 100, math.random(98, 105))
@@ -82,7 +83,7 @@ end
 function ENT:Pluck(owner,auto)
 	if owner:IsPlayer() then
 		self:TriggerOutput("OnPlucked",self)
-		local args = {color=self.Color,level=self.Level}
+		local args = {color=self.Color,level=self.Level,p1=self.P1}
 		if auto then args.pos = self:GetPos()+Vector(0,0,28) end
 		self:Remove()
 		local ent = PikminCreateServer(owner,args)
@@ -110,7 +111,7 @@ function ENT:OnTakeDamage(DamageInfo)
 		effectdata:SetStart(FlowerColorVectors[self.Color])
 		util.Effect("pikmin_leveldown", effectdata)
 		self.Level = dmg <= 10 and self.Level-1 or 0
-		self.PikMdl:SetModel(ColorModelTable[(self.Color-1)*3+1+self.Level])
+		self.PikMdl:SetModel(PikiModelPath(self.Color, self.Level, self.P1))
 		self.PikMdl:SetPikLevel(self.Level)
 		self.PikMdl:RefreshAnim() -- model changed, refresh anim
 	else
@@ -128,6 +129,7 @@ function ENT:PreEntityCopy()
 	local data = {
 		Color=self.Color,
 		Level=self.Level,
+		P1=self.P1,
 		Cycle=self.PikMdl:GetCycle(),
 		BloomOffset=self.NextBloom-CurTime(),
 		Pos=self:GetPos()
@@ -140,11 +142,12 @@ function ENT:PostEntityPaste(ply,ent,created)
 	if pikinfo then
 		self.Color = pikinfo.Color
 		self.Level = pikinfo.Level
+		self.P1 = pikinfo.P1
 		self.NextBloom = CurTime()+pikinfo.BloomOffset
 		self:SetModel(ColorCollideTable[self.Color])
 		self.PikMdl:SetPikColor(self.Color)
 		self.PikMdl:SetPikLevel(math.min(2,self.Level))
-		self.PikMdl:SetModel(ColorModelTable[(self.Color-1)*3+1+self.Level])
+		self.PikMdl:SetModel(PikiModelPath(self.Color, self.Level, self.P1))
 		self.PikMdl.Cycle = pikinfo.Cycle
 		self.PikMdl:RefreshAnim() -- apply pasted cycle
 		self:SetPos(pikinfo.Pos)

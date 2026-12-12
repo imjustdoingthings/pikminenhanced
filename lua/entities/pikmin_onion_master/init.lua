@@ -63,7 +63,8 @@ function ENT:Call(ply, call, send, color)
 		for _, v in ipairs(ents.FindByClass("pikmin")) do
 			if not v.PikPly and v.Color == color and v.Olimar == ply and (v.PikMdl.CurAnim == "running" or v.PikMdl.CurAnim == "idle" or v.PikMdl.CurAnim == v.WingedIdle) then
 				pikiCount = pikiCount + 1
-				table.insert(self.PikiListMaster[color], v.Level)
+				self.LastP1 = v.P1 or false
+				table.insert(self.PikiListMaster[color], PikiPackLevel(v.Level, v.P1))
 				v:Remove()
 				if pikiCount == send then break end
 			end
@@ -75,7 +76,8 @@ function ENT:Call(ply, call, send, color)
 	if call > 0 and #list >= call then
 		timer.Create("call" .. self:EntIndex() .. color, 0.1, 1, function()
 			for i = 1, call do
-				if PikminCreateServer(ply, {level = list[#list], color = color}) then
+				local lvl, p1 = PikiUnpackLevel(list[#list])
+				if PikminCreateServer(ply, {level = lvl, color = color, p1 = p1}) then
 					table.remove(list, #list)
 				end
 			end
@@ -194,14 +196,15 @@ function ENT:Think()
 			if not self.PikiListMaster[fColor] then fColor = 1 end
 			
 			local finalColor = fColor -- Localize for the timer closure
+			local sproutP1 = self.LastP1
 			timer.Create("expel" .. self:EntIndex() .. self.EXID, 1.8, 1, function()
 				if not IsValid(self) then return end
 				if self.CurAnim == 4 then self.CurAnim = 2 end
 				for i = 1, pikCount do
 					local rand = math.Rand(-10, 10)
 					local spawnPos = self:GetPos() + Vector(math.sin(rand) * 150, math.cos(rand) * 150, 100)
-					if not PikminCreateSproutServer(self, spawnPos, finalColor) then
-						table.insert(self.PikiListMaster[finalColor], 0)
+					if not PikminCreateSproutServer(self, spawnPos, finalColor, sproutP1) then
+						table.insert(self.PikiListMaster[finalColor], PikiPackLevel(0, sproutP1))
 					end
 				end
 				self:TriggerOutput("OnCreate", self, pikCount)

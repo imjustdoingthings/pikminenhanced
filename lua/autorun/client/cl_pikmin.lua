@@ -344,6 +344,101 @@ local function PikminOnionMenu(ply,cmd,args)
 end
 concommand.Add("pikmin_omenu", PikminOnionMenu)
 
+-- Onion menu with P2 / P1 switcher
+local function PikminOnionMenuSplit(ply, cmd, args)
+	local skin, stored2, stored1, field2, field1 = tonumber(args[1]), tonumber(args[2]), tonumber(args[3]), tonumber(args[4]), tonumber(args[5])
+	if not (skin and stored2 and stored1 and field2 and field1) then return end
+	local tooMany = args[6] ~= nil and args[6] ~= "0"
+	local onionColors = {
+		[0] = Color(0, 0, 150, 250), [1] = Color(150, 150, 0, 250), [2] = Color(150, 0, 0, 250),
+		[3] = Color(150, 0, 0, 250), [4] = Color(0, 0, 150, 250), [5] = Color(150, 150, 0, 250),
+		[6] = Color(255, 100, 150, 250), [7] = Color(80, 80, 80, 250), [8] = Color(150, 150, 150, 250),
+	}
+	local frameColor = onionColors[skin] or Color(100, 100, 100, 250)
+
+	local w, h = surface.ScreenWidth(), surface.ScreenHeight()
+	local frame = vgui.Create("DFrame")
+	frame:SetSize(w * .3, h * .5)
+	local W, H = frame:GetWide(), frame:GetTall()
+	frame.Paint = function() draw.RoundedBox(8, 0, 0, frame:GetWide(), frame:GetTall(), frameColor) end
+	frame:SetPos((w * .5) - (W * .5), (h * .5) - (H * .5))
+	frame:SetVisible(true)
+	frame:MakePopup()
+	frame:SetTitle("#pikionionmenu")
+
+	local label = vgui.Create("DLabel", frame)
+	label:SetPos(0, H * 0.1)
+	label:SetSize(W, H * 0.1)
+	label:SetFont("DermaLarge")
+	label:SetTextColor(color_white)
+	label:SetContentAlignment(5)
+
+	local combo = vgui.Create("DComboBox", frame)
+	combo:SetPos(W * .1, H * .21)
+	combo:SetSize(W * .8, H * .06)
+	combo:AddChoice(language.GetPhrase("pikmin_variant_p2") .. " (" .. stored2 .. ")", false, true)
+	combo:AddChoice(language.GetPhrase("pikmin_variant_p1") .. " (" .. stored1 .. ")", true)
+
+	local kids = {}
+	local function Populate(p1)
+		for _, k in ipairs(kids) do if IsValid(k) then k:Remove() end end
+		kids = {}
+		local stored = p1 and stored1 or stored2
+		local field = p1 and field1 or field2
+		label:SetText(stored .. language.GetPhrase("pikmin_count"))
+
+		local callMax = tooMany and 0 or math.min(100 - #ents.FindByClass("pikmin") - #ents.FindByClass("pikmin_sprout"), stored)
+		local callSlider, sendSlider, button
+		if callMax > 0 or field > 0 then
+			button = vgui.Create("DButton", frame)
+			button:SetPos(W * .1, H * .8)
+			button:SetSize(W * .8, H * .1)
+			button:SetText("#pikicall")
+			kids[#kids + 1] = button
+		end
+		if callMax > 0 then
+			callSlider = vgui.Create("DNumSlider", frame)
+			callSlider:SetMinMax(0, callMax)
+			callSlider:SetPos(W * -0.18, H * 0.6)
+			callSlider:SetSize(W, H * 0.1)
+			callSlider:SetDecimals(0)
+			callSlider:SetValue(0)
+			kids[#kids + 1] = callSlider
+		end
+		if field > 0 then
+			button:SetText("#pikisend")
+			sendSlider = vgui.Create("DNumSlider", frame)
+			sendSlider:SetPos(W * -0.18, callSlider and H * 0.4 or H * 0.6)
+			if callSlider then button:SetText("#pikicallsend") end
+			sendSlider:SetMinMax(0, field)
+			sendSlider:SetSize(W, H * 0.1)
+			sendSlider:SetDecimals(0)
+			sendSlider:SetValue(0)
+			kids[#kids + 1] = sendSlider
+		end
+		local function Refresh()
+			local c = callSlider and math.floor(callSlider:GetValue()) or 0
+			local s = sendSlider and math.floor(sendSlider:GetValue()) or 0
+			label:SetText((stored - c + s) .. language.GetPhrase("pikmin_count"))
+		end
+		if callSlider then callSlider.OnValueChanged = Refresh end
+		if sendSlider then sendSlider.OnValueChanged = Refresh end
+		if button then
+			button.DoClick = function()
+				local c = callSlider and math.floor(callSlider:GetValue()) or 0
+				local s = sendSlider and math.floor(sendSlider:GetValue()) or 0
+				ply:ConCommand("pikmin_call " .. c .. " " .. s .. " -1 " .. (p1 and "1" or "0"))
+				frame:Close()
+			end
+		end
+	end
+	function combo:OnSelect(_, _, data) Populate(data and true or false) end
+	-- default to whichever variant has pikmin
+	local startP1 = (stored1 + field1 > 0) and (stored2 + field2 == 0)
+	if startP1 then combo:ChooseOptionID(2) else Populate(false) end
+end
+concommand.Add("pikmin_omenu2", PikminOnionMenuSplit)
+
 local function PikminMasterOnionMenu(onion, counts, oncounts, TooMany)
 	local w, h = surface.ScreenWidth(), surface.ScreenHeight()
 	local frame = vgui.Create("DFrame")
