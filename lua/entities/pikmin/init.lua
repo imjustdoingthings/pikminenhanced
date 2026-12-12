@@ -1087,9 +1087,19 @@ function ENT:Think()
 		if IsValid(mdl) then
 			if self.IdleAnimState == "playing" then
 				-- end non-looping idle clips at the last frame (sit clips pause mid-way)
-				local clipDone = not self.IdleAnimIsBackward and not self.IdleAnimSitMidDone and not IsSitAnim(self.IdleAnimCurrent or "")
-					and self.IdleAnimStart and (CTime - self.IdleAnimStart) > 0.25 and mdl:GetCycle() >= 0.97
-				if clipDone or CTime >= (self.IdleAnimEnd or 0) then
+				local curIdle = self.IdleAnimCurrent or ""
+				local isSit = IsSitAnim(curIdle)
+				local onClip = mdl.LastAnim == curIdle
+				local sitFreeze = (self.Color == 4 or self.Color == 8 or self.Color == 5) and 0.5 or 0.4
+				local clipDone = not self.IdleAnimIsBackward and (not isSit or self.IdleAnimSitMidDone)
+					and self.IdleAnimStart and (CTime - self.IdleAnimStart) > 0.25 and onClip and mdl:GetCycle() >= 0.97
+				local timeUp = CTime >= (self.IdleAnimEnd or 0)
+				if isSit and not self.IdleAnimSitMidDone then
+					-- wait until sit intro reaches the seated pose
+					clipDone = onClip and mdl:GetCycle() >= sitFreeze
+					timeUp = CTime >= (self.IdleAnimEnd or 0) + 0.5
+				end
+				if clipDone or timeUp then
 					-- lookback animations need to play both forward and then backwards
 					if IsLookbackAnim(self.IdleAnimCurrent or "") and not self.IdleAnimIsBackward then
 						self.IdleAnimIsBackward = true
@@ -1149,14 +1159,12 @@ function ENT:Think()
 					local sitAnim = (self.Color == 4 or self.Color == 8 or self.Color == 5) and "sitnstand" or "stretch"
 					self.IdleAnimCurrent = sitAnim
 					
-					local startCycle = (self.Color == 4 or self.Color == 8 or self.Color == 5) and 0.5 or 0.4
-					mdl.Cycle = startCycle -- Sync start cycle to the Pikmin's model
-					
+					-- resume sit-up from current cycle
 					local fullDur = PikSeqDur(self, mdl, sitAnim) or 2.0
 					if fullDur <= 0 then fullDur = 2.0 end
 					
-					local outroDur = (1.0 - startCycle) * fullDur
-					self.IdleAnimEnd = CTime + (outroDur / 0.85)
+					local outroDur = (1.0 - mdl:GetCycle()) * fullDur
+					self.IdleAnimEnd = CTime + (outroDur / 0.85) + 0.3
 					self.IdleAnimSitMidDone = true
 				end
 			elseif self.IdleAnimState == "sitting_branch" then
@@ -1185,7 +1193,10 @@ function ENT:Think()
 		if self.IdleAnimState == "sitting_hold" then
 			self.PikMdl:SetRate(0)
 			local freezeCycle = (self.Color == 4 or self.Color == 8 or self.Color == 5) and 0.5 or 0.4
-			self.PikMdl:SetCycle(freezeCycle)
+			local holdCycle = self.PikMdl:GetCycle()
+			if math.abs(holdCycle - freezeCycle) > 0.12 then
+				self.PikMdl:SetCycle(freezeCycle)
+			end
 		else
 			-- Set playback rate to negative for backward phase
 			local rate = self.IdleAnimIsBackward and -0.85 or 0.85
@@ -1261,6 +1272,12 @@ function ENT:Think()
 						self.IdleAnimEnd = CTime + (seqDur / 0.85)
 					end
 					self.IdleAnimStart = CTime
+					if IsValid(mdl) then
+						-- start the clip immediately to stay in sync with the timer
+						mdl.Cycle = 0
+						mdl:SetAnim(anim)
+						mdl:SetRate(0.85)
+					end
 					
 					-- Set NextIdleAnimCheck to  after the animation finishes plus a cooldown
 					self.NextIdleAnimCheck = self.IdleAnimEnd + math.random(6, 15)
