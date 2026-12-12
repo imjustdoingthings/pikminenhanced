@@ -921,6 +921,9 @@ function PikminPrepareCarcass(ragdoll, weight, maxCarriers, sprouts)
 			end
 		end
 	end
+	if ragdoll:GetClass() == "prop_physics" and IsValid(ragdoll:GetPhysicsObject()) then
+		constraint.Keepupright(ragdoll, Angle(0, ragdoll:GetAngles().y, 0), 0, 999999)
+	end
 	
 	-- recalculates due to new collision rules
 	ragdoll:CollisionRulesChanged()

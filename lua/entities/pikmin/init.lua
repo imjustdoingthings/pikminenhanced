@@ -375,10 +375,11 @@ end
 
 function ENT:StopCarrying()
 	self:FreeCarrySlot()
-	local obj=self.CarryObject
+	local obj, wasCarrying = self.CarryObject, self.Carrying
 	self.Carrying,self.CarryObject=false,nil
 	if IsValid(self.CarryWeld) then self.CarryWeld:Remove() end
 	self.CarryWeld=nil
+	if wasCarrying then self:SetAngles(Angle(0, self:GetAngles().y, 0)) end
 	if not IsValid(obj) then return end
 	local count=math.max(0,obj:GetNWInt("piki",1)-1)
 	local weight=math.max(0,obj:GetNWInt("weight")-self.CarryWeight)
@@ -875,14 +876,24 @@ function ENT:Think()
 				targetPos = self.CarryObject.CarryPath[pid]
 				minDist = 0
 
-				-- Winged Pikmin lifting logic
+				-- Winged Pikmin lift from the carried object's center of mass so rim welds don't tip it
 				if self.Color == 7 then
-					local isLastSegment = pid >= #self.CarryObject.CarryPath
+					local obj = self.CarryObject
+					local isLastSegment = pid >= #obj.CarryPath
 					if not isLastSegment then
-						targetPos = targetPos + Vector(0, 0, 150) -- Lift height
-					end
-					if IsValid(self.Phys) then
-						self.Phys:ApplyForceCenter(Vector(0, 0, self.CarryMass * 100))
+						targetPos = targetPos + Vector(0, 0, 150)
+						if CTime >= (obj.NextWingLift or 0) then
+							obj.NextWingLift = CTime + 0.03
+							local objPhys = obj:GetPhysicsObject()
+							if IsValid(objPhys) then
+								local gravity = math.abs(physenv.GetGravity().z)
+								local dz = targetPos.z - obj:GetPos().z
+								local vz = objPhys:GetVelocity().z
+								local accel = gravity + math.Clamp(dz * 8 - vz * 4, -gravity * 0.6, gravity * 1.2)
+								objPhys:Wake()
+								objPhys:ApplyForceCenter(Vector(0, 0, objPhys:GetMass() * math.max(0, accel) * 0.03))
+							end
+						end
 					end
 				end
 
@@ -1466,7 +1477,19 @@ function ENT:Think()
 					local tr = util.QuickTrace(qpos, self:GetForward() * 20, NotPikmin)
 					if self.Carrying and not tr.HitWorld then tr = util.QuickTrace(qpos, self:GetForward() * -30, NotPikmin) end
 					if tr.HitWorld then
-						self.Phys:ApplyForceCenter(self.Carrying and self.HighJumpVector or self.JumpVector)
+						if self.Carrying and IsValid(self.CarryObject) then
+							local obj = self.CarryObject
+							if CTime >= (obj.NextObHop or 0) then
+								obj.NextObHop = CTime + 1.5
+								local objPhys = obj:GetPhysicsObject()
+								if IsValid(objPhys) then
+									objPhys:Wake()
+									objPhys:ApplyForceCenter(Vector(0, 0, objPhys:GetMass() * 140))
+								end
+							end
+						else
+							self.Phys:ApplyForceCenter(self.JumpVector)
+						end
 					end
 				end
 			end
@@ -1973,7 +1996,7 @@ function ENT:UpdateShadowAngle()
 end
 
 function ENT:PhysicsSimulate(phys, delta)
-	if self.PhysIdle then return end
+	if self.PhysIdle or self.Carrying then return end
 	local params = self:EnsureShadowParams()
 	phys:Wake()
 	params.deltatime = delta
