@@ -1,6 +1,7 @@
 AddCSLuaFile("cl_init.lua")
 AddCSLuaFile("shared.lua")
 include("shared.lua")
+include("sv_carrot.lua")
 
 -- cache ConVars used in the think loop
 local cv_groundpound = GetConVar("pik_purple_groundpound")
@@ -31,7 +32,8 @@ local MeshColorOrder = {
 	[7] = 6, -- Winged
 	[8] = 7, -- Rock
 	[6] = 8, -- Bulbmin
-	[9] = 9  -- Mushroom
+	[9] = 9, -- Mushroom
+	[10] = 10 -- Carrot
 }
 
 --[[
@@ -54,6 +56,7 @@ CarryRun (13)
 -- 1=Red, 2=Yellow, 3=Blue, 4=Purple, 5=White, 6=Bulbmin, 7=Winged, 8=Rock, 9=Mushroom
 local IDLE_ANIMS_STANDARD = { "stemfidget", "stretcharms", "chatting", "lookback", "stretch" }
 local IDLE_ANIMS_HEAVY    = { "stemfidget", "stretcharms", "chatting", "sitnstand" }  -- Purple, Rock (there is no lookback animation, their sit replaced)
+local IDLE_ANIMS_CARROT   = { "stemfidget", "lookback" }  -- Carrot
 local IDLE_ANIMS_WHITE    = { "stemfidget", "stretchcharms", "chatting", "sitnstand" }  -- White (uses stretchcharms, they do not have a lookback animation)
 
 -- Pikmin 1 idle anims
@@ -65,6 +68,7 @@ local function GetIdleAnimTable(color, p1)
 	if color == 4 or color == 8 then return IDLE_ANIMS_HEAVY
 	elseif color == 5 then return IDLE_ANIMS_WHITE
 	elseif color == 1 or color == 2 or color == 3 then return IDLE_ANIMS_STANDARD
+	elseif color == 10 then return IDLE_ANIMS_CARROT
 	else return nil  -- other colors use no idle anims for now
 	end
 end
@@ -218,6 +222,7 @@ function ENT:Rouse()
 end
 
 function ENT:Join(parent)
+	if self.Planted then self:CarrotCrush(true) return end
 	if self.Dismissed then
 		self.Dismissed = false
 		self:Rouse()
@@ -535,6 +540,7 @@ function ENT:Think()
 	-- Cleared up
 	self.PhysIdle = false
 	if self.Dead then return end
+	if self.Planted then self:CarrotThink() return true end
 	if self.DopeQueued or self.DopeEnd then self:UpdateDope(CurTime()) end
 	if self.IsHeldForThrow then
 		if IsValid(self.PikMdl) then
@@ -545,6 +551,7 @@ function ENT:Think()
 	if self.LastNWThrown ~= self.Thrown then
 		self.LastNWThrown = self.Thrown
 		self:SetThrown(self.Thrown or false)
+		if self.Thrown and self.Color == 10 then self:CarrotThrown() end
 	end
 	
 	-- height detection for Purple Pikmin's groundpound
@@ -1592,6 +1599,7 @@ end
 
 function ENT:OnTakeDamage(DMGInfo)
 	if self.Dead then return end
+	if self.Planted then self:CarrotCrush(true) return end
 	self:Rouse()
 	local dmg,dmgType = DMGInfo:GetDamage(),DMGInfo:GetDamageType()
 	
@@ -1981,6 +1989,7 @@ function ENT:PhysicsCollide(data,phys)
 	end
 	if data.HitEntity.Breakable and (self.AttackTarget == data.HitEntity or self.Thrown) then timer.Simple(0,function() self:LatchOn(data.HitEntity) end) return end
 	if self.Thrown then
+		if self.Color == 10 and data.HitEntity:IsWorld() and self:CarrotTryPlant() then return end
 		local validcarry = IsCarryObject(data.HitEntity)
 		if data.HitEntity:IsWorld() or (not data.HitEntity:IsNPC() and not data.HitEntity:IsPlayer()) or validcarry then
 			if validcarry then self:Charge(data.HitEntity) self.NextHop = CurTime()+1 end

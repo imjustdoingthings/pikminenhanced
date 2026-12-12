@@ -9,6 +9,7 @@ ColorCollideTable = {
 "models/pikmin/pikmin_collisionw.mdl",
 "models/pikmin/pikmin_collisionp.mdl",
 "models/pikmin/pikmin_collision.mdl",
+"models/pikmin/pikmin_collision.mdl",
 }
 
 ColorModelTable = {
@@ -39,6 +40,9 @@ ColorModelTable = {
 "models/pikmin/pikmin_puffmin1.mdl",
 "models/pikmin/pikmin_puffmin2.mdl",
 "models/pikmin/pikmin_puffmin3.mdl",
+"models/pikmin/pikmin_carrot1.mdl",
+"models/pikmin/pikmin_carrot2.mdl",
+"models/pikmin/pikmin_carrot3.mdl",
 }
 
 -- reverse lookup so the weapon HUD doesn't scan ColorModelTable every frame
@@ -98,6 +102,7 @@ PikHealth = {
 18,
 12,
 40,
+24,
 24
 }
 
@@ -110,7 +115,8 @@ PikDamage = {
 10,
 10,
 20,
-15
+15,
+10
 }
 
 PikSpeed = {
@@ -122,13 +128,14 @@ PikSpeed = {
 	700,
 	700,
 	600,
+	700,
 	700
 }
 
 --converting real pikmin damage to more source-appropriate damage
 PikDamageDivider = 6
 
-PikTypes = 9
+PikTypes = 10
 
 PikDefaultTypeNames = {
 "Red",
@@ -139,7 +146,8 @@ PikDefaultTypeNames = {
 "Bulbmin",
 "Winged",
 "Rock",
-"Mushroom"
+"Mushroom",
+"Carrot"
 }
 
 DeathColorVectors = {
@@ -151,7 +159,8 @@ Vector(250,250,250),
 Vector(0,0,0),
 Vector(255,105,180),
 Vector(100,100,100),
-Vector(120,50,160)
+Vector(120,50,160),
+Vector(255,140,20)
 }
 
 FlowerColorVectors = {
@@ -164,6 +173,7 @@ Vector(255, 255, 255),
 Vector(255, 255, 255),
 Vector(220, 100, 150),
 Vector(180, 100, 220),
+Vector(255, 255, 255),
 }
 
 BaseShadowParams = {
@@ -244,6 +254,7 @@ DisbandColors = {
 	Color(255, 105, 180, 255),
 	Color(150, 150, 150, 255),
 	Color(180, 100, 220, 255),
+	Color(0, 255, 0, 255), -- Carrot
 }
 
 OrimaModel = {"models/player/orima.mdl","models/player/louie.mdl","models/player/chacho.mdl"}
@@ -470,6 +481,7 @@ CreateConVar("piki_mesh","0",{FCVAR_REPLICATED, FCVAR_ARCHIVE},"Enable PikiMesh 
 CreateConVar("piki_mesh_spacing","1.0",{FCVAR_REPLICATED, FCVAR_ARCHIVE},"PikiMesh spacing multiplier (0.1 to 5.0)")
 CreateConVar("piki_mesh_shape","wedge",{FCVAR_REPLICATED, FCVAR_ARCHIVE},"PikiMesh formation shape (wedge, circle, square, diamond, triangle, hexagon)")
 CreateConVar("pik_enable_crushing","1",{FCVAR_REPLICATED, FCVAR_ARCHIVE},"Enable falling props to crush soft-bodied Pikmin or bury Rock Pikmin")
+CreateConVar("pik_carrot_plant","1",{FCVAR_REPLICATED, FCVAR_ARCHIVE},"Thrown Carrot Pikmin plant themselves where they land and crush after 10-13 seconds, like the Piklopedia carrots")
 CreateConVar("pik_carry_all","0",{FCVAR_REPLICATED, FCVAR_ARCHIVE},"Automatically make all physics props carryable by Pikmin")
 CreateConVar("pik_always_show_carry","0",{FCVAR_REPLICATED, FCVAR_ARCHIVE},"Always display carry weight/minimum above carryable props")
 
