@@ -111,6 +111,7 @@ function ENT:Latch(ply)
 	self.NextDrain = CurTime() + DRAIN_INTERVAL
 	self:PlayAnim("attack")
 	self.loco:SetDesiredSpeed(0)
+	self:EmitSound(PikiSnd("pikmin/puffmin_attack.wav", true), 75, math.random(98, 105))
 end
 
 function ENT:Flick(ply)
