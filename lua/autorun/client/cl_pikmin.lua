@@ -785,6 +785,7 @@ local BOSS_LAYER_FADE_TIME = 100 / 60 -- pikmin-attack and close-up layers
 local BOSS_SWITCH_FADE_TIME = 0.25
 local BOSS_STOP_FADE_TIME = 2.0
 
+local BOSS_CACHE_DIR = "pikmin_music/"
 local bossChannels = {}     -- file -> IGModAudioChannel
 local bossChannelState = {} -- file -> "loading" | "ready" | "failed"
 local bossCurrent = nil     -- playing part instance
@@ -808,25 +809,84 @@ local bossDefeatHandled = {}
 local bossDefeatUntil = 0
 local nextBossScan = 0
 
-local function BossLoadChannel(file)
-	local state = bossChannelState[file]
+local function BossEnsureCached(name)
+	local gamePath = BOSS_MUSIC_DIR .. name .. ".ogg"
+	if not file.Exists(gamePath, "GAME") then
+		return nil, "missing from GAME"
+	end
+
+	local srcSize = file.Size(gamePath, "GAME")
+	for _, ext in ipairs({ ".ogg", ".dat" }) do
+		local rel = BOSS_CACHE_DIR .. name .. ext
+		if srcSize > 0 and file.Exists(rel, "DATA") and file.Size(rel, "DATA") == srcSize then
+			return "data/" .. rel
+		end
+	end
+
+	local raw = file.Read(gamePath, "GAME")
+	if not raw or #raw == 0 then
+		return nil, "file.Read failed"
+	end
+
+	file.CreateDir("pikmin_music")
+	for _, ext in ipairs({ ".ogg", ".dat" }) do
+		local rel = BOSS_CACHE_DIR .. name .. ext
+		file.Write(rel, raw)
+		if file.Exists(rel, "DATA") and file.Size(rel, "DATA") == #raw then
+			return "data/" .. rel
+		end
+	end
+	return nil, "file.Write failed"
+end
+
+local function BossLoadChannel(name)
+	local state = bossChannelState[name]
 	if state == "ready" then
-		local chan = bossChannels[file]
+		local chan = bossChannels[name]
 		if IsValid(chan) then return chan end
-		bossChannelState[file] = nil
+		bossChannelState[name] = nil
 	elseif state then
 		return nil
 	end
 
-	bossChannelState[file] = "loading"
-	sound.PlayFile(BOSS_MUSIC_DIR .. file .. ".ogg", "noplay", function(chan)
+	local function onReady(chan)
+		chan:SetVolume(0)
+		bossChannels[name] = chan
+		bossChannelState[name] = "ready"
+	end
+
+	bossChannelState[name] = "loading"
+	local gamePath = BOSS_MUSIC_DIR .. name .. ".ogg"
+	sound.PlayFile(gamePath, "noplay", function(chan, errID, errName)
 		if IsValid(chan) then
-			chan:SetVolume(0)
-			bossChannels[file] = chan
-			bossChannelState[file] = "ready"
-		else
-			bossChannelState[file] = "failed"
+			onReady(chan)
+			return
 		end
+
+		if cv_bossmusic_debug:GetBool() then
+			print(string.format("[PikminBossMusic] direct load failed for %s (%s: %s), trying data cache",
+				gamePath, tostring(errID), tostring(errName)))
+		end
+
+		-- BASS often fails to stream directly from mounted Workshop .gma files;
+		-- cache a local copy under data/ once and stream from disk instead.
+		local cachePath, cacheErr = BossEnsureCached(name)
+		if not cachePath then
+			bossChannelState[name] = "failed"
+			print(string.format("[PikminBossMusic] failed to load %s (%s: %s; %s)",
+				gamePath, tostring(errID), tostring(errName), tostring(cacheErr)))
+			return
+		end
+
+		sound.PlayFile(cachePath, "noplay", function(cachedChan, err2, name2)
+			if IsValid(cachedChan) then
+				onReady(cachedChan)
+			else
+				bossChannelState[name] = "failed"
+				print(string.format("[PikminBossMusic] cached load failed for %s (%s: %s)",
+					cachePath, tostring(err2), tostring(name2)))
+			end
+		end)
 	end)
 	return nil
 end
