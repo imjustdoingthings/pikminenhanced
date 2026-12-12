@@ -1,0 +1,8 @@
+"VertexLitGeneric"
+{
+ "$basetexture" "models/pikmin/enemies/ranging_bloyster/bloy_blue"
+ "$halflambert" "1"
+ "$envmap" "env_cubemap"
+ "$envmaptint" "[0.19 0.22 0.18]"
+ 
+}

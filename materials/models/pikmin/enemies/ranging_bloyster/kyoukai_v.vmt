@@ -1,0 +1,9 @@
+"VertexLitGeneric"
+{
+ "$basetexture" "models/pikmin/enemies/ranging_bloyster/kyoukai_v"
+ "$halflambert" "1"
+ "$envmap" "env_cubemap"
+ "$envmaptint" "[0.19 0.22 0.18]"
+ "$basetexturetransform" "center .5 .5 scale 1 6.86 rotate 0 translate 0 0"
+ "Proxies" { "TextureScroll" { "texturescrollvar" "$basetexturetransform" "texturescrollrate" "0.035" "texturescrollangle" "90" "texturescale" "2" } }
+}
