@@ -1,0 +1,6 @@
+"VertexLitGeneric"
+{
+ "$basetexture" "models/pikmin/enemies/waterwraith/stone"
+ "$bumpmap" "models/pikmin/enemies/waterwraith/stone_normal"
+ "$color2" "[0.45 0.42 0.39]"
+}

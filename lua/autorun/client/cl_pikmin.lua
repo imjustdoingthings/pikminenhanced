@@ -869,16 +869,20 @@ local BOSS_PARTS = {
 	hit_attack3 = { file = "boss_hit_attack3", len = 3.85249,  layers = true, next = "main_loop", nextOffset = 46.15249 * 9600 / 14400 },
 	hit_attack4 = { file = "boss_hit_attack4", len = 3.85249,  layers = true, next = "main_loop", nextOffset = 46.15249 * 9600 / 14400 },
 	hit_flick   = { file = "boss_hit_flick",   len = 3.85249,  layers = true, next = "main_loop", nextOffset = 46.15249 * 9600 / 14400 },
+	ww_pre      = { file = "boss_ww_pre",     len = 5.00748,  layers = true, next = "ww_loop" },
+	ww_loop     = { file = "boss_ww_loop",    len = 30.77,    layers = true, loop = true },
+	ww_flick    = { file = "boss_ww_flick",   len = 3.85249,  layers = true, next = "ww_loop" },
 	defeated    = { file = "boss_defeated",    len = 6.85442 },
 }
 local BOSS_SECTION_OF = {
+	ww_pre = "ww", ww_loop = "ww", ww_flick = "ww",
 	intro = "main", main_pre = "main", main_loop = "main",
 	prep_pre = "prep", prep_loop = "prep",
 	attack_pre = "attack", attack_loop = "attack",
 	hit_attack = "main", hit_attack2 = "main", hit_attack3 = "main", hit_attack4 = "main", hit_flick = "main",
 	defeated = "defeated",
 }
-local BOSS_SECTION_START = { intro = "intro", main = "main_pre", prep = "prep_pre", attack = "attack_pre", defeated = "defeated" }
+local BOSS_SECTION_START = { ww = "ww_pre", intro = "intro", main = "main_pre", prep = "prep_pre", attack = "attack_pre", defeated = "defeated" }
 
 -- distance falloff and fade timings
 local BOSS_MAX_DIST = 1700
@@ -995,12 +999,14 @@ local function BossLoadChannel(name)
 	return nil
 end
 
-local function BossPreloadAll()
-	for _, part in pairs(BOSS_PARTS) do
-		BossLoadChannel(part.file)
-		if part.layers then
-			BossLoadChannel(part.file .. "_pikmin")
-			BossLoadChannel(part.file .. "_excite")
+local function BossPreloadAll(waterwraith)
+	for name, part in pairs(BOSS_PARTS) do
+		if waterwraith or BOSS_SECTION_OF[name] ~= "ww" then
+			BossLoadChannel(part.file)
+			if part.layers then
+				BossLoadChannel(part.file .. "_pikmin")
+				BossLoadChannel(part.file .. "_excite")
+			end
 		end
 	end
 end
@@ -1108,7 +1114,7 @@ local function BossScan()
 	local defeated = nil
 	for _, ent in ents.Iterator() do
 		if ent.PikminBoss and IsValid(ent) then
-			BossPreloadAll()
+			BossPreloadAll(ent:GetClass() == "pikmin_waterwraith")
 			local dist = eye:Distance(ent:GetPos())
 			if ent:GetNWBool("PikminBossActive", false) then
 				local state = ent:GetNWString("PikminBossMusicState", "")
@@ -1172,7 +1178,9 @@ local function BossScan()
 		bossJumpSeen[best] = jumpId
 		local to = best:GetNWString("PikminBossMusicJumpTo", "attack")
 		local part, avoid
-		if to == "attack" then
+		if to == "ww_flick" then
+			part, avoid = "ww_flick", 90 / 60
+		elseif to == "attack" then
 			bossAttackMix = bossAttackMix % #BOSS_ATTACK_MIXES + 1
 			part, avoid = BOSS_ATTACK_MIXES[bossAttackMix], 50 / 60
 			bossHasReset[best] = true
@@ -1180,7 +1188,7 @@ local function BossScan()
 			part, avoid = "hit_flick", 90 / 60
 		end
 		if part and RealTime() >= bossAvoidJumpUntil and bossCurrent
-			and BOSS_SECTION_OF[bossCurrent.name] == "main" and master > 0 then
+			and BOSS_SECTION_OF[bossCurrent.name] == BOSS_SECTION_OF[part] and master > 0 then
 			bossPendingJump = part
 			bossPendingBeat = BossBeatIndex(bossCurrent)
 			bossAvoidJumpUntil = RealTime() + avoid
@@ -1248,7 +1256,7 @@ hook.Add("Think", "PikminBossMusicThink", function()
 
 	-- play pending sting on the next beat
 	if bossPendingJump then
-		if not bossCurrent or BOSS_SECTION_OF[bossCurrent.name] ~= "main" or not wantSection then
+		if not bossCurrent or BOSS_SECTION_OF[bossCurrent.name] ~= BOSS_SECTION_OF[bossPendingJump] or not wantSection then
 			bossPendingJump = nil
 		elseif BossBeatIndex(bossCurrent) > (bossPendingBeat or -1) then
 			local inst = BossStartPart(bossPendingJump, 0)
