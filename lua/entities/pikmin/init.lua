@@ -239,7 +239,7 @@ function ENT:Join(parent)
 		end
 		if not self.Drowning and not self.BurnTick and not self.Poison then
 			self.Called = true
-			self:EmitSound("pikmin/coming.wav")
+			self:EmitSound(PikiSnd("pikmin/coming.wav", self.P1))
 			timer.Simple(.325,function() self.Called = false end)
 		end
 	end
@@ -1051,7 +1051,7 @@ function ENT:Think()
 				else
 					self.AttackTarget:TakeDamage(dmg, self.PikPly and self or self.Olimar, self)
 				end
-				self:EmitSound("pikmin/hit.wav", 100, math.random(98, 105))
+				self:EmitSound(PikiSnd("pikmin/hit.wav", self.P1), 100, math.random(98, 105))
 			end
 		end
 	end
@@ -1209,7 +1209,7 @@ function ENT:Think()
 			local canIdle = self.Color == 9 or self.Dismissed or speed < 5
 			if canIdle and not self.Thrown and not OnFire and not self.Poison and not self.Drowning and not self.Attacking and not self.Drinking and math.random() < idleChance then
 				local snd = self.Color == 9 and "pikmin/puffmin_idle.wav" or PikiSoundIdle[math.random(1, #PikiSoundIdle)]
-				self:EmitSound(snd, 60, math.random(95, 110))
+				self:EmitSound(PikiSnd(snd, self.P1), 60, math.random(95, 110))
 				self.IdleSoundNext = CTime + 15
 				local nextVal = CTime + math.random(5, 15)
 				if IsValid(self.Olimar) then
@@ -1514,7 +1514,7 @@ local function DeathRagdoll(ent, pikColor, silent)
 			elseif pikColor == 8 then
 				sound.Play("pikmin/pikmin_rock_die.wav", pos, 100, math.random(95, 110), 1)
 			else
-				sound.Play("pikmin/pikmin_pop.wav", pos, 100, math.random(95, 110), 1)
+				sound.Play(PikiSnd("pikmin/pikmin_pop.wav", ent.P1), pos, 100, math.random(95, 110), 1)
 			end
 		end
 	end
@@ -1545,9 +1545,9 @@ function ENT:Die()
 	self:StopSound("pikmin/drowning.wav")
 	self:SetCollisionGroup(COLLISION_GROUP_WORLD)
 	
-	self:EmitSound(self.Shock and "pikmin/pikmin_shock.wav" or
+	self:EmitSound(PikiSnd(self.Shock and "pikmin/pikmin_shock.wav" or
 	(self.BurnTick or self.Poison) and "pikmin/pikmin_die3.wav" or
-	self.Drowning and "pikmin/pikmin_die2.wav" or "pikmin/pikmin_die.wav")
+	self.Drowning and "pikmin/pikmin_die2.wav" or "pikmin/pikmin_die.wav", self.P1))
 	
 	local isCrushed = self:GetCrushed()
 	if self.Shock or isCrushed then
@@ -2035,7 +2035,7 @@ function ENT:StartTouch(obj)
 	if (obj:GetClass() == "prop_combine_ball") then
 		if IsValid(self) and not self.Dissolving and not (self.Color == 2 or self.Color == 6 or self.Color == 9) then
 			self.Dissolving = true
-			self:EmitSound("pikmin/pikmin_die.wav", 100, math.random(95, 110))
+			self:EmitSound(PikiSnd("pikmin/pikmin_die.wav", self.P1), 100, math.random(95, 110))
 			local mdl = self:CreatePikRagdoll(true)
 			local dissolve = ents.Create("env_entity_dissolver")
 			dissolve:SetPos(mdl:GetPos())

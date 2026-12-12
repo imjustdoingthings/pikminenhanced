@@ -771,7 +771,7 @@ local function PikSWepKeyRelease(ply, key)
 				timer.Simple(0,function() throwpikmin:StopSound(throwpikmin.Color == 7 and "pikmin/pikmin_pink_grab.wav" or throwpikmin.Color == 8 and "pikmin/pikmin_rock_grab.wav" or "pikmin/grab.wav") end)
 				local throwSound = throwpikmin.Color == 2 and "pikmin/pikmin_yellow_throw.wav" or throwpikmin.Color == 7 and "pikmin/pikmin_pink_throw.wav" or throwpikmin.Color == 8 and ("pikmin/pikmin_rock_throw" .. math.random(1, 2) .. ".wav") or "pikmin/pikmin_throw.wav"
 				local throwPitch = (throwpikmin.Color <= 3) and math.random(98, 102) or 100
-				throwpikmin:EmitSound(throwSound, 100, throwPitch)
+				throwpikmin:EmitSound(PikiSnd(throwSound, throwpikmin.P1), 100, throwPitch)
 				throwpikmin.Thrown = true
 				throwpikmin.params.angle = (throwpikmin:GetPos()-ply:GetShootPos()):Angle()
 				if IsValid(phys) then

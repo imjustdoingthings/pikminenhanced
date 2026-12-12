@@ -89,7 +89,7 @@ function ENT:Pluck(owner,auto)
 		local ent = PikminCreateServer(owner,args)
 		if ent then
 			local snd = self.Color == 9 and "pikmin/infected.wav" or (cvars.Bool("pik_classicpluck") and "pikmin/pikmin_pluck.wav" or PikiSoundPluck[math.random(1, #PikiSoundPluck)])
-			ent:EmitSound(snd)
+			ent:EmitSound(PikiSnd(snd, self.P1))
 		end
 	end
 end

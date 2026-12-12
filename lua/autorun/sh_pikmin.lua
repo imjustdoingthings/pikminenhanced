@@ -238,6 +238,19 @@ PikiSoundIdle = {
 "pikmin/idle5.wav",
 }
 
+-- Use Pikmin 1 sound override if present, otherwise use classic
+local P1SndCache = {}
+function PikiSnd(path, p1)
+	if not p1 then return path end
+	local c = P1SndCache[path]
+	if c == nil then
+		local alt = string.gsub(path, "^pikmin/", "pikmin/p1/")
+		c = (alt ~= path and file.Exists("sound/" .. alt, "GAME")) and alt or false
+		P1SndCache[path] = c
+	end
+	return c or path
+end
+
 PikiSoundPluck = {
 "pikmin/pikmin_pluck1.wav",
 "pikmin/pikmin_pluck2.wav",

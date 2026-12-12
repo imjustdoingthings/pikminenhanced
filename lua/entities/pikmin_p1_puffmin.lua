@@ -141,7 +141,7 @@ function ENT:RunBehaviour()
 				dmg:SetAttacker(self)
 				dmg:SetInflictor(self)
 				ply:TakeDamageInfo(dmg)
-				self:EmitSound("pikmin/hit.wav", 60, math.random(98, 105))
+				self:EmitSound(PikiSnd("pikmin/hit.wav", true), 60, math.random(98, 105))
 			end
 		else
 			self.LatchedTo = nil
@@ -197,6 +197,6 @@ function ENT:OnKilled(dmginfo)
 		if child.Attacking and child.AttackTarget == self and child.Drop then child:Drop() end
 	end
 	self:PlayAnim("p1_dead")
-	self:EmitSound("pikmin/pikmin_die.wav", 70, math.random(80, 90))
+	self:EmitSound(PikiSnd("pikmin/pikmin_die.wav", true), 70, math.random(80, 90))
 	timer.Simple(1.5, function() if IsValid(self) then self:Remove() end end)
 end

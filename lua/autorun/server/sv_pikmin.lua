@@ -115,7 +115,7 @@ function PikminCreateP1(ply, kind, tr)
 	local pos = (tr.Hit and tr.HitPos or (ply:GetShootPos() + ply:GetAimVector() * 200)) + vector_up * 30
 	local ent = PikminCreateServer(ply, {color = color, level = 0, pos = pos, p1 = true})
 	if IsValid(ent) then
-		ent:EmitSound(PikiSoundPluck[math.random(1, #PikiSoundPluck)])
+		ent:EmitSound(PikiSnd(PikiSoundPluck[math.random(1, #PikiSoundPluck)], true))
 		undo.Create("#pikmin_p1_" .. kind)
 			undo.AddEntity(ent)
 			undo.SetPlayer(ply)
